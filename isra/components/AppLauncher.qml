@@ -15,6 +15,7 @@ Scope {
     property bool _opening: false
     property var _targetScreen: null
     property string _pendingPrefix: ""
+    signal retargeted
 
     onIsOpenChanged: isOpen ? PanelService.opened(root, root._targetScreen) : PanelService.closed(root)
 
@@ -35,7 +36,7 @@ Scope {
     readonly property bool docked: Config.launcher.docked
 
     property var _usage: ({})
-    readonly property int _frequentCount: docked ? 6 : 5
+    readonly property int _frequentCount: 22
 
     property var _byName: []
     property var _byCategory: []
@@ -66,7 +67,10 @@ Scope {
             syncTimer.restart();
         }
     }
-    Component.onCompleted: root._syncApps()
+    Component.onCompleted: {
+        root._syncApps();
+        root._reloadClipboard();
+    }
 
     readonly property var frequentApps: {
         const usage = root._usage;
@@ -281,22 +285,42 @@ Scope {
     property var _emojiData: []
     property bool _emojiLoaded: false
 
+    readonly property var emojiCategories: [
+        { id: "smileys_emotion", icon: "😀", name: "Smileys & Emotion", short: "Smileys" },
+        { id: "people_body", icon: "🧑", name: "People & Body", short: "People" },
+        { id: "animals_nature", icon: "🐻", name: "Animals & Nature", short: "Nature" },
+        { id: "food_drink", icon: "🍔", name: "Food & Drink", short: "Food" },
+        { id: "activities", icon: "⚽", name: "Activities", short: "Activity" },
+        { id: "travel_places", icon: "✈️", name: "Travel & Places", short: "Travel" },
+        { id: "objects", icon: "💡", name: "Objects", short: "Objects" },
+        { id: "symbols", icon: "🔣", name: "Symbols", short: "Symbols" },
+        { id: "flags", icon: "🏁", name: "Flags", short: "Flags" }
+    ]
+
+    readonly property var frequentEmojis: {
+        const u = root._usage;
+        return Object.keys(u).filter(k => k.startsWith("e:") && u[k] > 0).sort((a, b) => u[b] - u[a]).slice(0, 8).map(k => k.slice(2));
+    }
+
     Process {
         id: emojiLoader
-        command: ["sh", "-c", ["dir=\"$1\"", "files=\"emojis_smileys_emotion.csv emojis_people_body.csv emojis_activities.csv emojis_animals_nature.csv emojis_food_drink.csv emojis_objects.csv emojis_travel_places.csv emojis_symbols.csv emojis_flags.csv\"", "for f in $files; do cat \"$dir/$f\" 2>/dev/null; done"].join("\n"), "sh", Quickshell.shellDir + "/components/emojis"]
+        command: ["sh", "-c", "for f in $2; do sed \"s/^/$f\\t/\" \"$1/emojis_$f.csv\" 2>/dev/null; done", "sh", Quickshell.shellDir + "/components/emojis", root.emojiCategories.map(c => c.id).join(" ")]
         stdout: StdioCollector {
             onStreamFinished: {
                 const re = /^(\S+)\s+(.*?)\s*(?:<small>\(([^)]*)\)<\/small>)?\s*$/;
                 const parsed = [];
                 for (const line of this.text.split("\n")) {
-                    if (!line.trim())
+                    const tab = line.indexOf("\t");
+                    const rest = line.slice(tab + 1);
+                    if (tab < 0 || !rest.trim())
                         continue;
-                    const m = line.match(re);
+                    const m = rest.match(re);
                     if (!m)
                         continue;
                     parsed.push({
                         emoji: m[1],
                         name: m[2].trim(),
+                        cat: line.slice(0, tab),
                         keywords: m[3] ? m[3].split(",").map(k => k.trim().toLowerCase()) : []
                     });
                 }
@@ -415,8 +439,8 @@ Scope {
     }
 
     function _reloadClipboard() {
-        clipLoader.running = false;
-        clipLoader.running = true;
+        if (!clipLoader.running)
+            clipLoader.running = true;
     }
 
     function _preload() {
@@ -454,19 +478,7 @@ Scope {
                             uid: "hdr_" + label,
                             label: label
                         });
-                    const frequent = root.docked ? [] : root.frequentApps;
-                    if (frequent.length > 0) {
-                        header(Localization.t("launcher.section_frequent"));
-                        for (const d of frequent)
-                            out.push({
-                                type: "app",
-                                uid: "fav_" + d.id,
-                                entry: d
-                            });
-                    }
                     if (root._sortAlpha) {
-                        if (frequent.length > 0)
-                            header(Localization.t("launcher.section_all"));
                         for (const d of root._byName)
                             out.push({
                                 type: "app",
@@ -526,11 +538,26 @@ Scope {
                 if (!root._emojiLoaded)
                     return [];
                 const words = q === "" ? [] : q.split(/\s+/).filter(Boolean);
-                if (words.length === 0)
-                    return root._emojiData.map(e => Object.assign({
-                            type: "emoji",
-                            uid: "emoji_" + e.emoji
-                        }, e));
+                if (words.length === 0) {
+                    const out = [];
+                    let last = null;
+                    const freq = root.frequentEmojis;
+                    if (freq.length > 0) {
+                        out.push({ type: "header", uid: "hdr_frequent", label: Localization.t("launcher.section_frequent") });
+                        for (const f of freq) {
+                            const e = root._emojiData.find(x => x.emoji === f);
+                            out.push(Object.assign({ type: "emoji", uid: "femoji_" + f, emoji: f, name: "" }, e));
+                        }
+                    }
+                    for (const e of root._emojiData) {
+                        if (e.cat !== last) {
+                            last = e.cat;
+                            out.push({ type: "header", uid: "hdr_" + e.cat, label: root.emojiCategories.find(c => c.id === e.cat)?.name ?? e.cat });
+                        }
+                        out.push(Object.assign({ type: "emoji", uid: "emoji_" + e.emoji }, e));
+                    }
+                    return out;
+                }
 
                 return root._emojiData.map(e => {
                     const name = e.name.toLowerCase();
@@ -611,6 +638,7 @@ Scope {
         } else if (entry.type === "emoji") {
             copyProc.command = ["wl-copy", "--", entry.emoji];
             copyProc.running = true;
+            _recordLaunch("e:" + entry.emoji);
             close();
         }
     }
@@ -618,12 +646,15 @@ Scope {
     function open(prefix) {
         _preload();
         _targetScreen = _findFocusedScreen();
-        _opening = true;
         _pendingPrefix = prefix;
-        if (root.isOpen)
+        if (root.isOpen) {
             PanelService.opened(root, root._targetScreen);
-        else
-            isOpen = true;
+            retargeted();
+            return;
+        }
+        _opening = true;
+        _query = prefix;
+        isOpen = true;
         openGuard.restart();
     }
 

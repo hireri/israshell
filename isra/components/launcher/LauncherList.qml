@@ -154,6 +154,15 @@ Item {
         list.contentY = Math.max(min, Math.min(max, y));
     }
 
+    function scrollToUid(uid) {
+        const i = (root.model?.values ?? []).findIndex(e => e.uid === uid);
+        if (i < 0)
+            return;
+        _stopScroll();
+        list.positionViewAtIndex(i, ListView.Beginning);
+        current = _step(i, 1, 1);
+    }
+
     function resetToTop() {
         _stopScroll();
         _lastHover = Qt.point(-1, -1);

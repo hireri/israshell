@@ -94,7 +94,7 @@ function parseDf(stdout) {
     var out = [];
     lines(stdout).forEach(function (l) {
         var m = /^(\S+)\s+(\S+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)%\s+(.+)$/.exec(l);
-        if (m) out.push({source: m[1], fstype: m[2], mount: m[7], total: parseInt(m[3], 10), used: parseInt(m[4], 10), avail: parseInt(m[5], 10), pct: parseInt(m[6], 10)});
+        if (m && m[1].indexOf("/dev/") === 0 && !/^\/boot(\/|$)/.test(m[7])) out.push({source: m[1], fstype: m[2], mount: m[7], total: parseInt(m[3], 10), used: parseInt(m[4], 10), avail: parseInt(m[5], 10), pct: parseInt(m[6], 10)});
     });
     return out;
 }
@@ -184,7 +184,7 @@ var CHECKS = [
             var mounts = [];
             lines(stdout).forEach(function (l) {
                 var m = /^(\S+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+%|-)\s+(.+)$/.exec(l);
-                if (m) mounts.push({mount: m[6], pct: m[5] === "-" ? null : parseInt(m[5], 10)});
+                if (m && m[1].indexOf("/dev/") === 0 && !/^\/boot(\/|$)/.test(m[6])) mounts.push({mount: m[6], pct: m[5] === "-" ? null : parseInt(m[5], 10)});
             });
             if (code !== 0 && !mounts.length) return {severity: "unavailable", reason: "failed"};
             return {severity: usageSeverity(mounts.map(function (m) { return m.pct; })), mounts: mounts};

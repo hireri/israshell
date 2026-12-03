@@ -8,7 +8,7 @@ import "fuzzy.js" as Fuzzy
 Singleton {
     id: root
 
-    readonly property string _cacheVersion: "6"
+    readonly property string _cacheVersion: "7"
 
     property bool _initialized: false
     property bool _instancesLoaded: false
@@ -331,7 +331,7 @@ Singleton {
             const entry = root.entries[i];
             if (entry.source !== null)
                 continue;
-            if (orphansOnly && pageKeys.includes(entry.pageId))
+            if (orphansOnly && pageKeys.includes(entry.pageId) && !root._pageInstances[entry.pageId])
                 continue;
             delete root.byPath[entry.path];
             root.entries.splice(i, 1);

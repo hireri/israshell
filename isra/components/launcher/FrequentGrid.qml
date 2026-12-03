@@ -4,51 +4,43 @@ import Quickshell
 import Quickshell.Widgets
 import qs.style
 import qs.icons
+import qs.components
 
 Item {
     id: root
 
     property var apps: []
+    property real cornerRadius: 28
     signal launchRequested(var entry)
 
-    readonly property int _cols: 2
-    readonly property real _tileW: (width - 20 - 6) / _cols
-    readonly property int _rows: Math.max(1, Math.ceil(apps.length / _cols))
-    readonly property real _tileH: Math.max(76, Math.min(140, (height - (heading.y + heading.height + 6) - 10 - 6 * (_rows - 1)) / _rows))
-    readonly property int _icon: _tileH >= 96 ? 44 : 36
+    readonly property int _slots: 5
+    readonly property real _tileW: (width - 12 - 6 * (_slots - 1)) / _slots
 
-    Text {
-        id: heading
-        x: 16
-        y: 10
-        text: Localization.t("launcher.section_frequent")
-        color: Colors.md3.primary
-        font.pixelSize: 12
-        font.family: Config.fontFamily
-        font.weight: Font.Medium
-    }
-
-    Grid {
-        anchors {
-            top: heading.bottom
-            topMargin: 6
-            left: parent.left
-            leftMargin: 10
-        }
-        columns: root._cols
+    ListView {
+        id: list
+        x: 6
+        y: 6
+        width: parent.width - 12
+        height: root.height - 12
+        orientation: ListView.Horizontal
         spacing: 6
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        model: root.apps
 
-        Repeater {
-            model: root.apps
+        WheelHandler {
+            acceptedDevices: PointerDevice.Mouse
+            onWheel: e => list.contentX = Math.max(0, Math.min(list.contentWidth - list.width, list.contentX - (e.angleDelta.y + e.angleDelta.x)))
+        }
 
-            Rectangle {
+        delegate: Rectangle {
                 id: tile
                 required property var modelData
                 required property int index
 
                 width: root._tileW
-                height: root._tileH
-                radius: 16
+                height: root.height - 12
+                radius: Math.max(12, root.cornerRadius - 6)
                 color: ma.containsMouse ? Colors.md3.secondary_container : Colors.md3.surface_container_high
 
                 Behavior on color {
@@ -69,15 +61,16 @@ Item {
                     anchors {
                         left: parent.left
                         right: parent.right
-                        leftMargin: 12
-                        rightMargin: 12
+                        leftMargin: 6
+                        rightMargin: 6
                         verticalCenter: parent.verticalCenter
                     }
-                    spacing: 4
+                    spacing: 6
 
                     Item {
-                        width: root._icon
-                        height: root._icon
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: 32
+                        height: 32
                         readonly property string iconName: tile.modelData.icon ?? ""
                         IconImage {
                             anchors.fill: parent
@@ -96,35 +89,13 @@ Item {
 
                     Text {
                         width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
                         text: tile.modelData.name ?? ""
-                        color: ma.containsMouse ? Colors.md3.on_secondary_container : Colors.md3.on_surface
-                        font.pixelSize: 13
-                        font.family: Config.fontFamily
-                        font.weight: Font.Medium
-                        elide: Text.ElideRight
-                    }
-                }
-
-                Rectangle {
-                    anchors {
-                        top: parent.top
-                        right: parent.right
-                        margins: 8
-                    }
-                    width: badge.implicitWidth + 10
-                    height: 18
-                    radius: 6
-                    color: Colors.md3.surface_container
-                    opacity: 0.85
-
-                    Text {
-                        id: badge
-                        anchors.centerIn: parent
-                        text: "Alt " + (tile.index + 1)
-                        color: Colors.md3.on_surface_variant
+                        color: ma.containsMouse ? Colors.md3.on_secondary_container : Colors.md3.on_surface_variant
                         font.pixelSize: 11
                         font.family: Config.fontFamily
                         font.weight: Font.Medium
+                        elide: Text.ElideRight
                     }
                 }
 
@@ -135,7 +106,10 @@ Item {
                     cursorShape: Qt.PointingHandCursor
                     onClicked: root.launchRequested(tile.modelData)
                 }
+
+                Tooltip {
+                    text: tile.index < 9 ? "Alt+" + (tile.index + 1) : ""
+                }
             }
-        }
     }
 }

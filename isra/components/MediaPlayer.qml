@@ -206,25 +206,25 @@ ClippingRectangle {
             readonly property bool shouldScroll: marqueeText.implicitWidth > implicitWidth
             property real scrollPos: 0
 
+            layer.enabled: shouldScroll
+            layer.effect: EdgeFade {
+                fadeL: 14
+                fadeR: 14
+            }
+
             Component.onCompleted: {
                 if (shouldScroll)
                     marqueeAnim.restart();
             }
 
-            SequentialAnimation {
+            NumberAnimation {
                 id: marqueeAnim
+                target: marqueeContainer
+                property: "scrollPos"
+                from: 0
+                to: marqueeText.implicitWidth + 20
+                duration: (marqueeText.implicitWidth + 20) * 1000 / Config.carouselSpeed
                 loops: Animation.Infinite
-
-                PauseAnimation { duration: 1500 }
-                NumberAnimation {
-                    target: marqueeContainer
-                    property: "scrollPos"
-                    from: 0
-                    to: marqueeText.implicitWidth + 20
-                    duration: (marqueeText.implicitWidth + 20) * 1000 / Config.carouselSpeed
-                }
-                PauseAnimation { duration: 1500 }
-                PropertyAction { target: marqueeContainer; property: "scrollPos"; value: 0 }
             }
 
             Text {

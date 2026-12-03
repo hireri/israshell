@@ -8,7 +8,6 @@ Item {
     id: root
 
     property real slotWidth: 42
-    property color fade: Colors.md3.surface_container
     property bool follow: true
 
     readonly property var hours: LocaleService.weatherHourlyWindow ?? []
@@ -62,6 +61,12 @@ Item {
         orientation: ListView.Horizontal
         clip: true
         model: root.hours
+
+        layer.enabled: true
+        layer.effect: EdgeFade {
+            fadeL: 20 * Math.max(0, Math.min(1, (list.contentX - list.originX) / 20))
+            fadeR: 20 * Math.max(0, Math.min(1, (list.originX + list.contentWidth - list.width - list.contentX) / 20))
+        }
 
         flickDeceleration: 4000
         maximumFlickVelocity: 2200
@@ -166,34 +171,4 @@ Item {
         }
     }
 
-    Repeater {
-        model: 2
-
-        Rectangle {
-            id: edge
-            required property int index
-            readonly property bool atEdge: index === 0 ? list.contentX <= list.originX + 1 : list.contentX >= list.originX + list.contentWidth - list.width - 1
-
-            x: index === 0 ? 0 : root.width - width
-            width: 20
-            height: root.height
-            opacity: atEdge ? 0 : 1
-            Behavior on opacity {
-                NumberAnimation {
-                    duration: 150
-                }
-            }
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop {
-                    position: 0
-                    color: edge.index === 0 ? root.fade : Qt.alpha(root.fade, 0)
-                }
-                GradientStop {
-                    position: 1
-                    color: edge.index === 0 ? Qt.alpha(root.fade, 0) : root.fade
-                }
-            }
-        }
-    }
 }

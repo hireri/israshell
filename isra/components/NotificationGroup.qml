@@ -717,6 +717,11 @@ MouseArea {
                         }
                         height: actRow.implicitHeight
                         contentWidth: actRow.implicitWidth
+                        layer.enabled: actRow.implicitWidth > actFlick.width
+                        layer.effect: EdgeFade {
+                            fadeL: 28 * Math.max(0, Math.min(1, actFlick.contentX / 28))
+                            fadeR: 28 * Math.max(0, Math.min(1, (actFlick.contentWidth - actFlick.width - actFlick.contentX) / 28))
+                        }
                         implicitHeight: actRow.implicitHeight
                         interactive: actRow.implicitWidth > width
                         clip: actRow.implicitWidth > width
@@ -767,69 +772,6 @@ MouseArea {
                                     }
                                 }
                             }
-                        }
-                    }
-
-                    Item {
-                        anchors.fill: actFlick
-                        visible: actRow.implicitWidth > actFlick.width
-                        z: 1
-
-                        Rectangle {
-                            anchors {
-                                left: parent.left
-                                top: parent.top
-                                bottom: parent.bottom
-                            }
-                            width: 28
-                            opacity: actFlick.contentX > 1 ? 1 : 0
-                            Behavior on opacity {
-                                NumberAnimation {
-                                    duration: 150
-                                }
-                            }
-                            gradient: Gradient {
-                                orientation: Gradient.Horizontal
-                                GradientStop {
-                                    position: 0.0
-                                    color: group.isCritical ? Colors.md3.secondary_container : (group.inPanel ? Qt.alpha(Colors.md3.surface_container_high, Config.blurOpacity) : Colors.md3.surface_container_high)
-                                }
-                                GradientStop {
-                                    position: 1.0
-                                    color: "transparent"
-                                }
-                            }
-                        }
-
-                        Rectangle {
-                            anchors {
-                                right: parent.right
-                                top: parent.top
-                                bottom: parent.bottom
-                            }
-                            width: 28
-                            opacity: actFlick.contentX < actFlick.contentWidth - actFlick.width - 1 ? 1 : 0
-                            Behavior on opacity {
-                                NumberAnimation {
-                                    duration: 150
-                                }
-                            }
-                            gradient: Gradient {
-                                orientation: Gradient.Horizontal
-                                GradientStop {
-                                    position: 0.0
-                                    color: "transparent"
-                                }
-                                GradientStop {
-                                    position: 1.0
-                                    color: group.isCritical ? Colors.md3.secondary_container : (group.inPanel ? Qt.alpha(Colors.md3.surface_container_high, Config.blurOpacity) : Colors.md3.surface_container_high)
-                                }
-                            }
-                        }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            enabled: false
                         }
                     }
                 }

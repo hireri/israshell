@@ -88,7 +88,7 @@ Item {
     readonly property bool widgetShown: activeWidget !== null && activeWidget.hasResult
 
     readonly property bool docked: Config.launcher.docked
-    readonly property bool _gridMode: docked && (root.controller?.mode ?? "") === "emoji"
+    readonly property bool _gridMode: (root.controller?.mode ?? "") === "emoji"
     readonly property var _nav: _gridMode ? _emojiGrid : _launcherList
     readonly property int _pad: docked ? 8 : 0
 
@@ -110,8 +110,10 @@ Item {
         return (mode === 2 ? 66 : 44) + (shellWindow?.panelGap ?? 12);
     }
 
-    readonly property bool _showFrequent: docked && !widgetShown && (root.controller?.mode ?? "") === "apps" && (root.controller?._query ?? "") === "" && (root.controller?.frequentApps.length ?? 0) >= 3
-    readonly property real _freqW: _showFrequent ? 252 : 0
+    readonly property bool _showFrequent: !widgetShown && (root.controller?.mode ?? "") === "apps" && (root.controller?._query ?? "") === "" && (root.controller?.frequentApps.length ?? 0) >= 3
+    readonly property bool _emojiMode: (root.controller?.mode ?? "") === "emoji"
+    readonly property real _freqH: _showFrequent ? 88 : 0
+    readonly property real _stripH: (_emojiStrip.visible ? _emojiStrip.height : 0) + _freqH
 
     function _resetForOpen() {
         if (!root.controller)
@@ -173,11 +175,35 @@ Item {
         }
     }
 
+    readonly property real _emojiW: 580
+    readonly property real _emojiInnerW: _emojiW - 2 * _pad
+    readonly property real _emojiX: {
+        const spare = _stack.width - 2 * _pad - _emojiInnerW;
+        if (docked && _zone === "left")
+            return 0;
+        if (docked && _zone === "right")
+            return spare;
+        return spare / 2;
+    }
+
+    readonly property real _maxH: (root.controller?.mode ?? "") === "clipboard" ? 560 : 380
+
+    property real _modeFade: 1
+
+    NumberAnimation {
+        id: _fadeIn
+        target: root
+        property: "_modeFade"
+        to: 1
+        duration: 240
+        easing.type: Easing.OutCubic
+    }
+
     readonly property real _bodyTarget: {
         if (!docked)
             return 0;
         const content = root.widgetShown ? (widgetInner.implicitHeight + 32) : listCard._contentH;
-        return Math.min(360, Math.max(168, content));
+        return Math.min(root._maxH, Math.max(168, content));
     }
     property real _bodyH: _bodyTarget
     Behavior on _bodyH {
@@ -193,7 +219,17 @@ Item {
         function onWidgetTypeChanged() {
             root._wake();
         }
+        function onRetargeted() {
+            _launcherInput.reset();
+            if (root.controller._pendingPrefix !== "")
+                _launcherInput.prefill(root.controller._pendingPrefix);
+            _launcherInput.forceInputFocus();
+        }
         function onModeChanged() {
+            if (!(root.controller?._opening ?? false)) {
+                root._modeFade = 0;
+                _fadeIn.restart();
+            }
             _launcherList.resetToTop();
             _emojiGrid.resetToTop();
         }
@@ -221,11 +257,10 @@ Item {
         }
 
         width: {
-            if (root.docked)
-                return 640;
             const controller = root.controller;
+            const base = root.docked ? 520 : 460;
             if (!controller)
-                return 460;
+                return base;
             if (controller.mode === "apps") {
                 if (controller.widgetType === "kaomoji")
                     return 480;
@@ -235,13 +270,13 @@ Item {
                         return 640;
                     if (len > 45)
                         return 520;
-                    return 460;
+                    return base;
                 }
-                return 460;
+                return base;
             }
             if (controller.mode === "emoji")
-                return 480;
-            return 520;
+                return root._emojiW;
+            return base;
         }
 
         Behavior on width {
@@ -327,7 +362,7 @@ Item {
             onDeletePressed: _launcherList.deleteCurrent()
             onFrequentRequested: index => {
                 const app = root.controller?.frequentApps[index];
-                if (app && root._freqW > 0)
+                if (app && root._freqH > 0)
                     root.controller._handleActivation({ type: "app", uid: "fav_" + app.id, entry: app });
             }
             sortAlpha: root.controller?._sortAlpha ?? true
@@ -539,8 +574,8 @@ Item {
 
             opacity: root.docked && root.widgetShown ? 0.0 : 1.0
             visible: root.docked ? opacity > 0.01 : !(root.widgetShown && _launcherList.count === 0)
-            readonly property int _max: root.docked ? 360 : (root.controller?.mode === "clipboard" ? 600 : 448)
-            readonly property real _contentH: root._gridMode ? _emojiGrid.contentHeight : _launcherList.listContentHeight
+            readonly property int _max: root._maxH
+            readonly property real _contentH: (root._gridMode ? _emojiGrid.contentHeight : _launcherList.listContentHeight) + root._stripH
             readonly property real _inset: border.width * 2
             height: root.docked ? root._bodyH : (_launcherList.count === 0 ? 168 : Math.min(_max, Math.max(60, _contentH + _inset)))
 
@@ -562,6 +597,7 @@ Item {
 
             Item {
                 anchors.fill: parent
+                opacity: root._modeFade
 
                 Process {
                     id: clearProc
@@ -577,11 +613,22 @@ Item {
                     running: false
                 }
 
+                EmojiStrip {
+                    id: _emojiStrip
+                    visible: root._emojiMode && (root.controller?.modeQuery ?? "").trim() === ""
+                    x: root._emojiX
+                    width: root._emojiInnerW
+                    categories: (root.controller?.frequentEmojis.length ?? 0) > 0 ? [{ id: "frequent", icon: "⭐", name: Localization.t("launcher.section_frequent") }].concat(root.controller.emojiCategories) : (root.controller?.emojiCategories ?? [])
+                    active: _emojiGrid.activeSection
+                    onSectionPicked: id => root._nav.scrollToUid("hdr_" + id)
+                }
+
                 LauncherList {
                     id: _launcherList
                     visible: !root._gridMode
-                    width: parent.width - (root._freqW > 0 ? root._freqW + 8 : 0)
-                    height: parent.height
+                    y: root._stripH
+                    width: parent.width
+                    height: parent.height - root._stripH
                     model: root.controller?.unifiedModel ?? null
                     mode: root.controller?.mode ?? "apps"
                     onItemActivated: entry => root.controller?._handleActivation(entry)
@@ -593,28 +640,22 @@ Item {
                 EmojiGrid {
                     id: _emojiGrid
                     visible: root._gridMode
-                    anchors.fill: parent
+                    x: root._emojiX
+                    y: root._stripH
+                    width: root._emojiInnerW
+                    height: parent.height - root._stripH
                     model: root._gridMode ? (root.controller?.unifiedModel ?? null) : null
                     skinToneIndex: _launcherList.skinToneIndex
                     onItemActivated: entry => root.controller?._handleActivation(entry)
                 }
 
-                Rectangle {
-                    visible: root._freqW > 0
-                    anchors {
-                        top: parent.top
-                        right: parent.right
-                        bottom: parent.bottom
-                    }
-                    width: root._freqW
-                    radius: 20
-                    color: Qt.alpha(Colors.md3.surface_container_low, Config.blurOpacity)
-
-                    FrequentGrid {
-                        anchors.fill: parent
-                        apps: root.controller?.frequentApps ?? []
-                        onLaunchRequested: entry => root.controller?._handleActivation({ type: "app", uid: "fav_" + entry.id, entry: entry })
-                    }
+                FrequentGrid {
+                    visible: root._freqH > 0
+                    cornerRadius: listCard.radius
+                    width: parent.width
+                    height: root._freqH
+                    apps: root.controller?.frequentApps ?? []
+                    onLaunchRequested: entry => root.controller?._handleActivation({ type: "app", uid: "fav_" + entry.id, entry: entry })
                 }
             }
         }

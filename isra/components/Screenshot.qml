@@ -44,11 +44,11 @@ Item {
     }
 
     function _teardown() {
+        captureWatchdog.stop();
         uiLoader.active = false;
         root._closing = false;
         if (root.useGrimCapture)
             root._cleanupGrimFiles();
-        root._cleanupWinShots();
     }
 
     Timer {
@@ -178,6 +178,32 @@ Item {
         onTriggered: captureProc.running = true
     }
 
+    property var _geomCmd: []
+    property bool _fellBack: false
+
+    Timer {
+        id: captureWatchdog
+        interval: 4000
+        onTriggered: {
+            if (!root._fellBack && !captureProc.running) {
+                root._fellBack = true;
+                captureProc.command = root._geomCmd;
+                captureProc.running = true;
+                captureWatchdog.restart();
+            } else {
+                root._closeOverlay(true);
+            }
+        }
+    }
+
+    function _guardOpen(): bool {
+        if (!root.active)
+            return false;
+        if (uiLoader.item?.capturing)
+            root._closeOverlay(true);
+        return true;
+    }
+
     Process {
         id: stopRecordingProc
         command: ["sh", "-c", Config.screencap.recordPath]
@@ -193,46 +219,51 @@ Item {
         target: "screenshot"
 
         function activate(): void {
-            if (root.active)
+            if (root._guardOpen())
                 return;
             root.forcedAction = "smart";
             root.activeTool = "screenshot";
             root._openOverlay();
         }
         function region(): void {
-            if (root.active)
+            if (root._guardOpen())
                 return;
             root.activeTool = "screenshot";
             root.forcedAction = "smart";
             root._openOverlay();
         }
         function window(): void {
-            if (root.active)
+            if (root._guardOpen())
                 return;
             root.forcedAction = "window";
             root.activeTool = "screenshot";
             root._openOverlay();
         }
         function screen(): void {
-            if (root.active)
+            if (root._guardOpen())
                 return;
             root.forcedAction = "fullscreen";
             root.activeTool = "screenshot";
             root._openOverlay();
         }
         function ocr(): void {
-            if (root.active)
+            if (root._guardOpen())
                 return;
             root.forcedAction = "smart";
             root.activeTool = "ocr";
             root._openOverlay();
         }
         function cts(): void {
-            if (root.active)
+            if (root._guardOpen())
                 return;
             root.forcedAction = "smart";
             root.activeTool = "cts";
             root._openOverlay();
+        }
+
+        function close(): void {
+            if (root.active || uiLoader.active || root._closing)
+                root._closeOverlay(true);
         }
 
         function stopRecord(): void {
@@ -241,7 +272,7 @@ Item {
         }
 
         function record(): void {
-            if (root.active)
+            if (root._guardOpen())
                 return;
             if (ScreencapService.isRecording) {
                 root.stopRecording();
@@ -256,32 +287,6 @@ Item {
 
     readonly property bool useGrimCapture: SystemInfo.compositor === "niri"
     property var _grimPaths: ({})
-    property var _winShots: ({})
-    property int _snapStep: 0
-
-    readonly property var _snapRects: {
-        if (root.activeTool !== "screenshot" || root.useGrimCapture)
-            return [];
-        const rects = root.effectiveClientRects.filter(r => r.toplevel && r.win);
-        const n = {};
-        for (const r of rects)
-            n[r.appId + "\n" + r.title] = (n[r.appId + "\n" + r.title] ?? 0) + 1;
-        return rects.filter(r => n[r.appId + "\n" + r.title] === 1);
-    }
-
-    function _dprAt(x, y) {
-        const s = Quickshell.screens.find(s => x >= s.x && y >= s.y && x < s.x + s.width && y < s.y + s.height);
-        return s?.devicePixelRatio ?? 1;
-    }
-
-    function _cleanupWinShots() {
-        const paths = Object.values(root._winShots);
-        if (paths.length > 0)
-            Quickshell.execDetached(["rm", "-f", ...paths]);
-        root._winShots = {};
-        root._snapStep = 0;
-    }
-
     property var _readyScreens: ({})
     property bool _forceBackingReady: false
     readonly property bool backingReady: root.activeTool === "record" || root._forceBackingReady || Object.keys(root._readyScreens).length >= Quickshell.screens.length
@@ -363,14 +368,19 @@ Item {
 
         captureProc.environment = root.envFor(root.activeTool);
         captureProc.command = ["sh", "-c", `${tool?.cmd ?? ""} '${geom}'${recordFormat}`];
+        root._geomCmd = captureProc.command;
+        root._fellBack = false;
 
         if (uiLoader.item)
             uiLoader.item.capturing = true;
 
         if (root.activeTool !== "screenshot")
             root._closeOverlay();
-        else if (root._renderShot(gx, gy, gw, gh))
-            return;
+        else {
+            captureWatchdog.restart();
+            if (root._renderShot(gx, gy, gw, gh))
+                return;
+        }
         captureDelay.start();
     }
 
@@ -379,15 +389,39 @@ Item {
         const scr = Quickshell.screens.find(s => x >= s.x && y >= s.y && x + w <= s.x + s.width && y + h <= s.y + s.height);
         if (!scr || !uiLoader.item)
             return false;
-        const hit = root.effectiveClientRects.find(r => r.x === x && r.y === y && r.w === w && r.h === h);
-        const snap = hit ? root._winShots[`${hit.x},${hit.y},${hit.w},${hit.h}`] ?? "" : "";
-        return uiLoader.item.shoot(scr, { x: x, y: y, w: w, h: h, snap: snap, win: snap ? hit.win : null });
+        return uiLoader.item.shoot(scr, { x: x, y: y, w: w, h: h });
     }
 
     function _shotRendered(path) {
-        const tool = root.toolList.find(t => t.id === "screenshot");
-        captureProc.command = ["sh", "-c", `${tool?.cmd ?? ""} '${path}'`];
-        captureProc.running = true;
+        if (root._fellBack) {
+            Quickshell.execDetached(["rm", "-f", path]);
+            return;
+        }
+        convertProc.src = path;
+        convertProc.dst = path.replace(/\.tif$/, ".png");
+        convertProc.running = true;
+    }
+
+    Process {
+        id: convertProc
+        property string src: ""
+        property string dst: ""
+        command: ["python3", "-c", "import sys; from PIL import Image; Image.open(sys.argv[1]).save(sys.argv[2], compress_level=1)", src, dst]
+        onExited: code => {
+            Quickshell.execDetached(["rm", "-f", convertProc.src]);
+            if (root._fellBack || !uiLoader.active) {
+                Quickshell.execDetached(["rm", "-f", convertProc.dst]);
+                return;
+            }
+            if (code === 0) {
+                const tool = root.toolList.find(t => t.id === "screenshot");
+                captureProc.command = ["sh", "-c", `${tool?.cmd ?? ""} '${convertProc.dst}'`];
+            } else {
+                Quickshell.execDetached(["rm", "-f", convertProc.dst]);
+                captureProc.command = root._geomCmd;
+            }
+            captureProc.running = true;
+        }
     }
 
     function clampToScreenAxis(v, horizontal) {
@@ -407,29 +441,6 @@ Item {
             }
         }
         return best;
-    }
-
-    function clampRectEdge(unpadded, padded, center, horizontal) {
-        const screens = Quickshell.screens;
-        let bestLo = 0;
-        let bestHi = 0;
-        let bestDist = Infinity;
-        for (let i = 0; i < screens.length; i++) {
-            const scr = screens[i];
-            const lo = horizontal ? scr.x : scr.y;
-            const hi = horizontal ? lo + scr.width : lo + scr.height;
-            if (unpadded < lo || unpadded > hi)
-                continue;
-            if (center >= lo && center <= hi)
-                return Math.max(lo, Math.min(hi, padded));
-            const d = center < lo ? lo - center : center - hi;
-            if (d < bestDist) {
-                bestDist = d;
-                bestLo = lo;
-                bestHi = hi;
-            }
-        }
-        return bestDist === Infinity ? padded : Math.max(bestLo, Math.min(bestHi, padded));
     }
 
     function screenAt(x, y) {
@@ -474,12 +485,11 @@ Item {
             for (let i = 0; i < rawRects.length; i++) {
                 const r = rawRects[i];
                 if (r && typeof r.x === "number") {
-                    const cx = r.x + r.w / 2;
-                    const cy = r.y + r.h / 2;
-                    const x1 = root.clampRectEdge(r.x, r.x - pad, cx, true);
-                    const y1 = root.clampRectEdge(r.y, r.y - pad, cy, false);
-                    const x2 = root.clampRectEdge(r.x + r.w, r.x + r.w + pad, cx, true);
-                    const y2 = root.clampRectEdge(r.y + r.h, r.y + r.h + pad, cy, false);
+                    const scr = root.screenAt(r.x + r.w / 2, r.y + r.h / 2);
+                    const x1 = scr ? Math.max(scr.x, r.x - pad) : r.x;
+                    const y1 = scr ? Math.max(scr.y, r.y - pad) : r.y;
+                    const x2 = scr ? Math.min(scr.x + scr.width, r.x + r.w + pad) : r.x + r.w;
+                    const y2 = scr ? Math.min(scr.y + scr.height, r.y + r.h + pad) : r.y + r.h;
                     rects.push({
                         x: x1,
                         y: y1,
@@ -487,8 +497,6 @@ Item {
                         h: y2 - y1,
                         title: r.title ?? "",
                         appId: r.appId ?? "",
-                        toplevel: r.toplevel ?? null,
-                        win: { x: r.x, y: r.y, w: r.w, h: r.h }
                     });
                 }
             }
@@ -1255,40 +1263,29 @@ Item {
                         property var shotJob: null
                         function startShot(job) {
                             shotJob = job;
-                            if (job.snap) {
-                                winLoader.active = true;
-                                shotTimer.restart();
-                            } else {
-                                renderShot();
-                            }
+                            renderShot();
                         }
                         function renderShot() {
-                            shotTimer.stop();
                             const j = shotJob;
                             if (!j || j.rendering)
                                 return;
                             j.rendering = true;
-                            const own = j.snap && winLoader.item && winLoader.item.status === Image.Ready;
-                            if (j.snap && !own)
-                                winLoader.active = false;
-                            const r = own ? j.win : j;
+                            const r = j;
                             cropSrc.sourceRect = Qt.rect(r.x - monX, r.y - monY, r.w, r.h);
                             cropBox.width = r.w;
                             cropBox.height = r.h;
                             const size = Qt.size(Math.round(r.w * modelData.devicePixelRatio), Math.round(r.h * modelData.devicePixelRatio));
                             cropSrc.textureSize = size;
-                            Qt.callLater(() => cropBox.grabToImage(res => {
-                                    const path = `/tmp/qs-screenshot-${Date.now()}.png`;
-                                    if (res.saveToFile(path))
-                                        root._shotRendered(path);
-                                    else
-                                        captureDelay.start();
-                                }, size));
-                        }
-                        Timer {
-                            id: shotTimer
-                            interval: 120
-                            onTriggered: overlay.renderShot()
+                            Qt.callLater(() => {
+                                if (!cropBox.grabToImage(res => {
+                                        const path = `/tmp/qs-screenshot-${Date.now()}.tif`;
+                                        if (res.saveToFile(path))
+                                            root._shotRendered(path);
+                                        else
+                                            captureDelay.start();
+                                    }, size))
+                                    captureDelay.start();
+                            });
                         }
                         Item {
                             id: cropBox
@@ -1299,24 +1296,6 @@ Item {
                                 sourceItem: shotLayer
                                 smooth: true
                                 mipmap: true
-                            }
-                        }
-
-                        Repeater {
-                            model: ScriptModel {
-                                values: overlay.modelData === Quickshell.screens[0] ? root._snapRects.map(r => `${r.x},${r.y},${r.w},${r.h}`) : []
-                            }
-
-                            WindowSnap {
-                                id: winSnap
-                                required property string modelData
-                                required property int index
-                                z: -5
-                                rect: root._snapRects.find(r => `${r.x},${r.y},${r.w},${r.h}` === modelData) ?? ({ x: 0, y: 0, w: 0, h: 0, win: { w: 0, h: 0 } })
-                                dpr: root._dprAt(rect.x, rect.y)
-                                go: index <= root._snapStep
-                                onDone: root._snapStep = Math.max(root._snapStep, index + 1)
-                                onSaved: (k, p) => root._winShots = Object.assign({}, root._winShots, { [k]: p })
                             }
                         }
 
@@ -1482,7 +1461,7 @@ Item {
                             Loader {
                                 id: backgroundViewLoader
                                 anchors.fill: parent
-                                visible: root.activeTool !== "record" && !winLoader.active
+                                visible: root.activeTool !== "record"
                                 z: -1
                                 sourceComponent: root.useGrimCapture ? grimImageComp : screencopyViewComp
 
@@ -1519,20 +1498,6 @@ Item {
                                 backgroundSource: overlay.backgroundItem
                             }
 
-                            Loader {
-                                id: winLoader
-                                active: false
-                                z: -0.5
-                                x: overlay.shotJob?.win ? overlay.shotJob.win.x - overlay.monX : 0
-                                y: overlay.shotJob?.win ? overlay.shotJob.win.y - overlay.monY : 0
-                                width: overlay.shotJob?.win?.w ?? 0
-                                height: overlay.shotJob?.win?.h ?? 0
-                                sourceComponent: Image {
-                                    source: overlay.shotJob?.snap ? "file://" + overlay.shotJob.snap : ""
-                                    asynchronous: false
-                                    cache: false
-                                }
-                            }
                         }
 
                         Item {

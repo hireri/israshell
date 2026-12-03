@@ -21,6 +21,9 @@ layout(std140, binding = 0) uniform buf {
     float pillFillet;
 };
 
+const float MELT_EPS = 1.0;
+const float FAR = 1e5;
+
 // rect = (x1, y1, x2, y2); radii = (tl, tr, br, bl)
 float sdRoundRect(vec2 p, vec4 rect, vec4 radii) {
     vec2 c = (rect.xy + rect.zw) * 0.5;
@@ -33,12 +36,6 @@ float sdRoundRect(vec2 p, vec4 rect, vec4 radii) {
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rad;
 }
 
-float smin(float a, float b, float k) {
-    if (k <= 0.0) return min(a, b);
-    float h = max(k - abs(a - b), 0.0) / k;
-    return min(a, b) - h * h * k * 0.25;
-}
-
 float roundUnion(float a, float b, float r) {
     vec2 u = max(vec2(r - a, r - b), vec2(0.0));
     return max(r, min(a, b)) - length(u);
@@ -48,23 +45,67 @@ float panelFillet(vec4 rect) {
     return min(fillet, min((rect.z - rect.x) * 0.5, rect.w - rect.y));
 }
 
+float touchedWalls(vec2 p, vec4 r) {
+    float d = FAR;
+    if (r.x - innerRect.x <= MELT_EPS) d = min(d, p.x - innerRect.x);
+    if (r.y - innerRect.y <= MELT_EPS) d = min(d, p.y - innerRect.y);
+    if (innerRect.z - r.z <= MELT_EPS) d = min(d, innerRect.z - p.x);
+    if (innerRect.w - r.w <= MELT_EPS) d = min(d, innerRect.w - p.y);
+    if (r.x <= MELT_EPS) d = min(d, p.x);
+    if (r.y <= MELT_EPS) d = min(d, p.y);
+    if (winSize.x - r.z <= MELT_EPS) d = min(d, winSize.x - p.x);
+    if (winSize.y - r.w <= MELT_EPS) d = min(d, winSize.y - p.y);
+    return d;
+}
+
+float rectGap(vec4 a, vec4 b) {
+    vec2 d = max(max(a.xy - b.zw, b.xy - a.zw), vec2(0.0));
+    return length(d);
+}
+
+vec4 fillRadii(vec4 r, vec4 q) {
+    float k = max(panelFillet(r), 1.0);
+    q.x *= smoothstep(0.0, k, touchedWalls(r.xy, r));
+    q.y *= smoothstep(0.0, k, touchedWalls(vec2(r.z, r.y), r));
+    q.z *= smoothstep(0.0, k, touchedWalls(r.zw, r));
+    q.w *= smoothstep(0.0, k, touchedWalls(vec2(r.x, r.w), r));
+    return q;
+}
+
+float meltPanel(float d, float s, vec4 r, float pillSd, vec2 p) {
+    if (r.z <= r.x || r.w <= r.y) return d; // unused panel
+    float other = touchedWalls(p, r);
+    if (rectGap(r, pillRect) <= MELT_EPS) other = min(other, pillSd);
+    float k = panelFillet(r);
+    float joined = (other < FAR && k > 0.0) ? roundUnion(other, s, k) : s;
+    return min(d, joined);
+}
+
 void main() {
     vec2 p = qt_TexCoord0 * winSize;
     float frame = -sdRoundRect(p, innerRect, innerR);
-    float pill = sdRoundRect(p, pillRect, pillR);
-    float s0 = sdRoundRect(p, p0, q0);
-    float s1 = sdRoundRect(p, p1, q1);
-    float s2 = sdRoundRect(p, p2, q2);
-    float s3 = sdRoundRect(p, p3, q3);
-    float s4 = sdRoundRect(p, p4, q4);
-    float s5 = sdRoundRect(p, p5, q5);
-    float d = roundUnion(frame, pill, pillFillet);
-    d = smin(d, s0, panelFillet(p0));
-    d = smin(d, s1, panelFillet(p1));
-    d = smin(d, s2, panelFillet(p2));
-    d = smin(d, s3, panelFillet(p3));
-    d = smin(d, s4, panelFillet(p4));
-    d = smin(d, s5, panelFillet(p5));
+
+    bool pillValid = pillRect.z > pillRect.x && pillRect.w > pillRect.y;
+    float pill = pillValid ? sdRoundRect(p, pillRect, pillR) : FAR;
+
+    float s0 = sdRoundRect(p, p0, fillRadii(p0, q0));
+    float s1 = sdRoundRect(p, p1, fillRadii(p1, q1));
+    float s2 = sdRoundRect(p, p2, fillRadii(p2, q2));
+    float s3 = sdRoundRect(p, p3, fillRadii(p3, q3));
+    float s4 = sdRoundRect(p, p4, fillRadii(p4, q4));
+    float s5 = sdRoundRect(p, p5, fillRadii(p5, q5));
+
+    float pillWalls = pillValid ? touchedWalls(p, pillRect) : FAR;
+    float pillJoin = (pillWalls < FAR && pillFillet > 0.0)
+                   ? roundUnion(pillWalls, pill, pillFillet) : pill;
+    float d = min(frame, pillJoin);
+    d = meltPanel(d, s0, p0, pill, p);
+    d = meltPanel(d, s1, p1, pill, p);
+    d = meltPanel(d, s2, p2, pill, p);
+    d = meltPanel(d, s3, p3, pill, p);
+    d = meltPanel(d, s4, p4, pill, p);
+    d = meltPanel(d, s5, p5, pill, p);
+
     float rest = min(frame, min(min(s0, s1), min(min(s2, s3), min(s4, s5))));
     float t = clamp((p.y - pillRect.y) / max(pillRect.w - pillRect.y, 1.0), 0.0, 1.0);
     vec4 c = pill <= rest ? mix(pillTop, pillBottom, t) : frameColor;

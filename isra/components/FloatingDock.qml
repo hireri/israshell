@@ -66,7 +66,7 @@ Item {
     
     readonly property var win: dockRoot.QsWindow.window
     readonly property bool melt: win?.dockMeltActive ?? false
-    readonly property real frameInset: win?.frameInset ?? 0
+    readonly property real frameInset: melt ? Math.max(0, win?.farInset ?? 0) : (win?.frameInset ?? 0)
     readonly property int edgeMargin: 8
     readonly property real restMargin: melt ? frameInset : edgeMargin + frameInset
     readonly property int sensorThickness: 6
