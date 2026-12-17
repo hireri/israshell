@@ -3,7 +3,6 @@ import Quickshell.Widgets
 import Quickshell.Services.SystemTray
 import QtQuick
 import QtQuick.Effects
-import Qt5Compat.GraphicalEffects
 
 import qs.components
 import qs.services
@@ -92,6 +91,10 @@ Item {
                     required property var modelData
 
                     readonly property bool blacklisted: Config.bar.trayBlacklist.includes(modelData?.id ?? "") || Config.bar.trayBlacklist.includes(modelData?.title ?? "")
+                    readonly property color tintColor: {
+                        Colors.revision;
+                        return Colors.md3.on_surface;
+                    }
                     visible: !blacklisted
                     width: visible ? 20 : 0
                     implicitWidth: visible ? 20 : 0
@@ -104,16 +107,21 @@ Item {
                         anchors.fill: parent
                         implicitSize: Qt.size(64, 64)
                         visible: !Config.tintIcons
+                        layer.enabled: Config.tintIcons
                     }
 
                     Loader {
                         active: Config.tintIcons
                         anchors.fill: img
-                        sourceComponent: Colorize {
+                        sourceComponent: MultiEffect {
                             source: img
-                            hue: Qt.color(Colors.md3.on_surface).hslHue
-                            saturation: Qt.color(Colors.md3.on_surface).hslSaturation
-                            lightness: 0.0
+                            colorization: 1.0
+                            colorizationColor: cell.tintColor
+                            brightness: 1 - cell.tintColor.hslLightness
+
+                            Behavior on colorizationColor {
+                                ColorAnimation { duration: 150 }
+                            }
                         }
                     }
 

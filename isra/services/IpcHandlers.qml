@@ -3,6 +3,7 @@ import Quickshell.Io
 import QtQuick
 
 import qs.services
+import qs.style
 import qs.windows
 
 Item {
@@ -19,6 +20,13 @@ Item {
             return registry[monName];
         const fallbackName = Quickshell.screens[0]?.name;
         return fallbackName ? (registry[fallbackName] ?? null) : null;
+    }
+
+    IpcHandler {
+        target: "theme"
+        function reload(): void {
+            Colors.reload();
+        }
     }
 
     IpcHandler {

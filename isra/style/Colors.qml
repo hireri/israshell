@@ -8,11 +8,24 @@ Singleton {
 	property alias md3: jsonAdapter.md3
 	property alias base16: jsonAdapter.base16
 	property alias palette: jsonAdapter.palette
+	property int revision: 0
+
+	function reload(): void {
+		reloadDebouncer.restart();
+	}
+
+	Timer {
+		id: reloadDebouncer
+		interval: 60
+		onTriggered: colorsFile.reload()
+	}
 
 	FileView {
+		id: colorsFile
 		path: Quickshell.env("HOME") + "/.local/state/quickshell/generated/colors.json"
 		watchChanges: true
-		onFileChanged: reload()
+		onFileChanged: reloadDebouncer.restart()
+		onLoaded: revision++
 
 		JsonAdapter {
 			id: jsonAdapter
@@ -21,6 +34,13 @@ Singleton {
 			readonly property Base16 base16: Base16 {}
 			readonly property Palette palette: Palette {}
 		}
+	}
+
+	FileView {
+		path: Quickshell.env("HOME") + "/.local/state/quickshell/generated/colors.reload"
+		preload: false
+		watchChanges: true
+		onFileChanged: reloadDebouncer.restart()
 	}
 
 	component Md3: JsonObject {

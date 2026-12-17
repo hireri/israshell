@@ -191,5 +191,9 @@ fi
 rc=0
 matugen image "$HYPR_DIR/current_wall_prev" -m "$MODE" -t "$SCHEME" --source-color-index "$SOURCE_INDEX" || rc=$?
 
+COLORS_STAMP="$HOME/.local/state/quickshell/generated/colors.reload"
+mkdir -p "$(dirname "$COLORS_STAMP")"
+date +%s%N > "$COLORS_STAMP" || true
+
 "$(dirname "$(readlink -f "$0")")/sddm-sync.sh" || true
 exit "$rc"
