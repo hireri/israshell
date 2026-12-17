@@ -20,6 +20,7 @@ Singleton {
     Component { id: sysMonitorComp; SysMonitor {} }
     Component { id: systemHealthComp; SystemHealthChip {} }
     Component { id: screenTimeComp; ScreenTimeChip {} }
+    Component { id: keyboardComp; KeyboardLayoutChip {} }
 
     readonly property var definitions: [
         { id: "aiAssistant",   label: Localization.t("widgetService.ai_assistant"),   defaultZone: "left",     component: aiAssistantComp },
@@ -27,6 +28,7 @@ Singleton {
         { id: "sysMonitor",    label: Localization.t("widgetService.system_monitor"), defaultZone: "left",    component: sysMonitorComp },
         { id: "systemHealth",  label: Localization.t("widgetService.system_health"), defaultZone: "disabled", component: systemHealthComp },
         { id: "screenTime",    label: Localization.t("widgetService.screen_time"),   defaultZone: "disabled", component: screenTimeComp },
+        { id: "keyboard",      label: Localization.t("widgetService.keyboard_layout"), defaultZone: "right",  component: keyboardComp },
         { id: "media",         label: Localization.t("widgetService.media_player"),   defaultZone: "center",   component: mediaComp },
         { id: "workspaces",    label: Localization.t("widgetService.workspaces"),     defaultZone: "center",   component: workspacesComp },
         { id: "clock",         label: Localization.t("widgetService.clock"),          defaultZone: "center",   component: clockComp },

@@ -141,6 +141,25 @@ Item {
     }
 
     IpcHandler {
+        target: "keyboard"
+        function status(): string {
+            return KeyboardService.statusJson();
+        }
+        function layouts(): string {
+            return JSON.stringify(KeyboardService.layouts);
+        }
+        function next(): void {
+            KeyboardService.next();
+        }
+        function prev(): void {
+            KeyboardService.previous();
+        }
+        function set(value: string): bool {
+            return KeyboardService.selectById(value);
+        }
+    }
+
+    IpcHandler {
         target: "gamemode"
         function toggle(): void {
             GameModeService.toggle();

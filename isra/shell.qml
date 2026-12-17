@@ -232,6 +232,7 @@ ShellRoot {
             Component { id: trayComponent; TrayWidget { panelWindow: window; controllerRegistry: screenScope.panelControllers } }
             Component { id: quicksettingsComponent; QuickSettings { panelWindow: window; registry: rootShell.quickSettingsPanels; controllerRegistry: screenScope.panelControllers } }
             Component { id: sysMonitorComponent; SysMonitor { panelWindow: window } }
+            Component { id: keyboardComponent; KeyboardLayoutChip { panelWindow: window; controllerRegistry: screenScope.panelControllers } }
 
             readonly property var barWidgetComponents: Object.assign({}, WidgetService.componentMap, {
                     workspaces: workspacesComponent,
@@ -240,7 +241,8 @@ ShellRoot {
                     screencap: screencapComponent,
                     tray: trayComponent,
                     quicksettings: quicksettingsComponent,
-                    sysMonitor: sysMonitorComponent
+                    sysMonitor: sysMonitorComponent,
+                    keyboard: keyboardComponent
                 })
 
             property var panelControllers: ({})
@@ -255,6 +257,7 @@ ShellRoot {
             Component { id: appLauncherContentComponent; AppLauncherContent {} }
             Component { id: overviewContentComponent; OverviewContent {} }
             Component { id: switcherContentComponent; WindowSwitcherContent {} }
+            Component { id: keyboardContentComponent; KeyboardPopoverContent {} }
 
             readonly property var panelContentComponents: ({
                     calendar: calendarContentComponent,
@@ -266,7 +269,8 @@ ShellRoot {
                     trayMenu: trayMenuContentComponent,
                     launcher: appLauncherContentComponent,
                     overview: overviewContentComponent,
-                    switcher: switcherContentComponent
+                    switcher: switcherContentComponent,
+                    keyboard: keyboardContentComponent
                 })
 
             function isWidgetDisabled(id) {
