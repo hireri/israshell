@@ -604,8 +604,8 @@ CAVAEOF`]
                 height: 28
 
                 property bool scrubHover: false
-                property real thumbW: scrubHover ? 2 : 0
-                property real thumbGap: scrubHover ? 4 : 2
+                property real thumbW: Config.bar.playerWavy ? 4 : scrubHover ? 2 : 0
+                property real thumbGap: Config.bar.playerWavy ? 0 : scrubHover ? 4 : 2
 
                 Behavior on thumbW {
                     NumberAnimation {
@@ -629,7 +629,7 @@ CAVAEOF`]
                     width: root.displayProgress * (parent.width - scrubber.thumbW - scrubber.thumbGap * 2)
                     height: 4
                     radius: 3
-                    color: root.colBarFill
+                    color: Config.bar.playerWavy ? "transparent" : root.colBarFill
                     Behavior on height {
                         NumberAnimation {
                             duration: 150
@@ -642,13 +642,25 @@ CAVAEOF`]
                     }
                 }
 
+                Loader {
+                    active: Config.bar.playerWavy
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: scrubber.width
+                    height: 12
+                    sourceComponent: WavyBar {
+                        fillWidth: barLeft.width
+                        playing: root.player?.playbackState === MprisPlaybackState.Playing
+                        color: root.colBarFill
+                    }
+                }
+
                 Rectangle {
                     id: thumbRect
                     anchors.verticalCenter: parent.verticalCenter
-                    x: barLeft.width + scrubber.thumbGap
+                    x: barLeft.width + scrubber.thumbGap - (Config.bar.playerWavy ? 1 : 0)
                     width: scrubber.thumbW
                     height: scrubber.scrubHover ? 16 : 14
-                    radius: 1
+                    radius: Config.bar.playerWavy ? width / 2 : 1
                     color: root.colPrimary
                     Behavior on height {
                         NumberAnimation {

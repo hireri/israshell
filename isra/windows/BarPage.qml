@@ -535,6 +535,17 @@ PageBase {
             })
         }
 
+        SettingSwitch {
+            label: Localization.t("barPage.wavy_progress")
+            sublabel: Localization.t("barPage.wavy_progress_sub")
+            checked: Config.bar.playerWavy
+            onToggled: v => Config.update({
+                bar: Object.assign({}, Config.bar, {
+                    playerWavy: v
+                })
+            })
+        }
+
         SettingSlider {
             isLast: true
             label: Localization.t("barPage.scroll_speed")

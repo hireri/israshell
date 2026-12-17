@@ -200,6 +200,8 @@
   "barPage.show_percentages": "Show percentages",
   "barPage.shrink_workspaces_to_hide_empty": "Shrink workspaces to hide empty ones",
   "barPage.smooth_graphs": "Smooth graphs",
+  "barPage.wavy_progress": "Wavy progress bar",
+  "barPage.wavy_progress_sub": "Squiggle the player progress bar while playing",
   "barPage.spinning_cover": "Spinning cover",
   "barPage.stacked_sliders": "Stacked sliders",
   "barPage.stop_hiding_numbers_while_not": "Stop hiding numbers while not hovering",
