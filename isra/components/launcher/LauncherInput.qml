@@ -168,7 +168,7 @@ Item {
             }
             height: 42
             radius: height / 2
-            color: Qt.alpha(Colors.md3.surface_container_low, Config.blurOpacity)
+            color: Qt.alpha(root.embedded ? Colors.md3.surface_container_lowest : Colors.md3.surface_container_low, Config.blurOpacity)
 
             RowLayout {
                 anchors {

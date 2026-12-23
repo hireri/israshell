@@ -556,17 +556,13 @@ Item {
                     }
                 }
 
-                SettingChips {
+                ChipRow {
                     id: sortChips
                     anchors {
                         left: parent.left
-                        leftMargin: -14
                         verticalCenter: parent.verticalCenter
                     }
-                    width: 210
                     compact: true
-                    stack: false
-                    isLast: true
                     visible: !panel.isLocal
                     options: [
                         {

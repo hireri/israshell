@@ -567,7 +567,7 @@ ShellRoot {
 
                         function edgeFade(isTopStop) {
                             if (Config.bar.transparency !== 2)
-                                return Qt.alpha(Colors.md3.surface_container, Config.blurOpacity);
+                                return Qt.alpha(Colors.md3.surface_container_low, Config.blurOpacity);
                             if (screenScope.barMode !== 2)
                                 return Qt.alpha(Colors.md3.background, 0);
                             const fadeAtTop = Config.bar.position === 0;
@@ -704,7 +704,7 @@ ShellRoot {
                         property real swapMaskProgress: 0
                         property int activeSide: 0
                         Component.onCompleted: activeSide = Config.bar.position
-                        readonly property color barColor: GameModeService.active ? "transparent" : Qt.alpha(Colors.md3.surface_container, Config.blurOpacity)
+                        readonly property color barColor: GameModeService.active ? "transparent" : Qt.alpha(Colors.md3.surface_container_low, Config.blurOpacity)
 
                         readonly property real farInset: window.farInset
                         readonly property real hug: Math.max(0, Math.min(1, swapMaskProgress - visualContent.cornerShape))

@@ -325,7 +325,7 @@ Item {
             anchors.fill: parent
             z: -1
             radius: 28
-            color: Qt.alpha(Colors.md3.surface_container, Config.blurOpacity)
+            color: Qt.alpha(Colors.md3.surface_container_low, Config.blurOpacity)
             border.width: 1
             border.color: Colors.md3.outline_variant
         }
@@ -392,7 +392,7 @@ Item {
                 rightMargin: root._pad
             }
             radius: root.docked ? 20 : 28
-            color: root.docked ? Qt.alpha(Colors.md3.surface_container_low, Config.blurOpacity) : Qt.alpha(Colors.md3.surface_container, Config.blurOpacity)
+            color: Qt.alpha(Colors.md3.surface_container, Config.blurOpacity)
             clip: true
 
             visible: root.docked ? opacity > 0.01 : true
