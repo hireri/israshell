@@ -7,6 +7,7 @@ import "../services/clockOptions.js" as ClockOptions
 
 Singleton {
     id: configRoot
+    property int revision: 0
     property bool showSeconds: false
     property int hourFormat: 0
     property int dateOrder: 0
@@ -709,11 +710,15 @@ Singleton {
 
     function __apply(data) {
         const merged = __merge(data);
+        let changed = false;
         for (const key in merged) {
             if (JSON.stringify(configRoot[key]) !== JSON.stringify(merged[key])) {
                 configRoot[key] = merged[key];
+                changed = true;
             }
         }
+        if (changed)
+            configRoot.revision++;
     }
 
     function __isPlainObject(v) {

@@ -39,6 +39,7 @@ Singleton {
     property int clockRenderHeight: 350
     property bool _pendingRandomize: false
     property bool _pendingAwwwApply: false
+    property bool _suppressThemeApply: false
 
     property string _lastClockPath: ""
     property int _lastClockWidth: -1
@@ -47,6 +48,8 @@ Singleton {
     property string _lastAppliedKey: ""
 
     onIsDarkChanged: {
+        if (root._suppressThemeApply)
+            return;
         Config.update({
             darkMode: isDark
         });
@@ -56,10 +59,23 @@ Singleton {
 
     onCurrentDirChanged: _runList()
 
+    property bool _suppressClockPosition: false
+
     Connections {
         target: Config
         function onClockChanged() {
-            if (!(Config.clock.manualPos ?? false)) {
+            if (Config.clock.manualPos ?? false) {
+                clockDebounceTimer.stop();
+                clockDebounceTimer.pendingCallback = null;
+                clockProc.running = false;
+            } else {
+                root._lastClockPath = "";
+                if (!root._suppressClockPosition)
+                    root._runClockPosition();
+            }
+        }
+        function onDesktopClockChanged() {
+            if (Config.desktopClock && !(Config.clock.manualPos ?? false) && !root._suppressClockPosition) {
                 root._lastClockPath = "";
                 root._runClockPosition();
             }
@@ -414,6 +430,67 @@ Singleton {
         applyProc.running = true;
     }
 
+    function applyPresetAppearance(wallPath, darkMode, colorScheme, sourceColorIndex) {
+        const configChanges = {};
+        let themeChanged = false;
+
+        if (darkMode !== undefined && darkMode !== null) {
+            const nextDark = Boolean(darkMode);
+            if (nextDark !== root.isDark)
+                themeChanged = true;
+            configChanges.darkMode = nextDark;
+            root._suppressThemeApply = true;
+            try {
+                root.isDark = nextDark;
+            } finally {
+                root._suppressThemeApply = false;
+            }
+        }
+
+        if (colorScheme !== undefined && colorScheme !== null && colorScheme !== "") {
+            const nextScheme = String(colorScheme);
+            if (nextScheme !== root.currentScheme)
+                themeChanged = true;
+            root.currentScheme = nextScheme;
+            configChanges.colorScheme = nextScheme;
+        }
+
+        if (sourceColorIndex !== undefined && sourceColorIndex !== null) {
+            const nextIdx = Number(sourceColorIndex) || 0;
+            if (nextIdx !== root.currentSourceIndex)
+                themeChanged = true;
+            root.currentSourceIndex = nextIdx;
+            configChanges.sourceColorIndex = nextIdx;
+        }
+
+        if (Object.keys(configChanges).length > 0)
+            Config.update(configChanges);
+
+        const targetWall = wallPath ? String(wallPath) : "";
+        if (targetWall && targetWall !== root.currentWall) {
+            applyProc.running = false;
+            root.applying = true;
+            root.currentWall = targetWall;
+            root.currentWallPreview = "";
+            applyProc.wallPath = targetWall;
+            applyProc.mode = root.isDark ? "dark" : "light";
+            applyProc.scheme = root.effectiveScheme();
+            applyProc.sourceColorIndex = root.currentSourceIndex;
+            applyProc.appliedKey = [targetWall, applyProc.mode, applyProc.scheme, applyProc.sourceColorIndex].join("|");
+            applyProc.wallChanged = true;
+            applyProc.running = true;
+            root._runClockPosition();
+        } else if (root.currentWall && themeChanged) {
+            applyProc.running = false;
+            root.applying = false;
+            applyProc.wallChanged = false;
+            root.applyTheme(true);
+            root._runClockPosition();
+        } else {
+            root._runClockPosition();
+        }
+    }
+
     function reportClockSize(width, height) {
         const w = Math.round(width + 20);
         const h = Math.round(height + 20);
@@ -687,6 +764,8 @@ Singleton {
         running: false
         stdout: StdioCollector {
             onStreamFinished: {
+                if (!Config.desktopClock || (Config.clock.manualPos ?? false))
+                    return;
                 const positions = {};
                 text.trim().split("\n").forEach(line => {
                     const m = line.match(/^([^=]+)=(\d+),(\d+)$/);

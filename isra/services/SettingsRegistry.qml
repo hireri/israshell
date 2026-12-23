@@ -8,7 +8,7 @@ import "fuzzy.js" as Fuzzy
 Singleton {
     id: root
 
-    readonly property string _cacheVersion: "7"
+    readonly property string _cacheVersion: "8"
 
     property bool _initialized: false
     property bool _instancesLoaded: false

@@ -21,7 +21,7 @@ Item {
     property var _currentTime: new Date()
 
     function updatePosition() {
-        if (Config.clock.manualPos ?? false) return
+        if (root._dragActive) return
         const pos = Config.clockPositions?.[modelData?.name]
         if (pos) {
             if (pos.x === _cx && pos.y === _cy) return
@@ -475,6 +475,13 @@ Item {
             root._dragDx = 0;
             root._dragDy = 0;
 
+            clockRoot._snapAfterDrag = true;
+            root._cx = newCx;
+            root._cy = newCy;
+            clockRoot.currentCx = clockRoot.targetCx;
+            clockRoot.currentCy = clockRoot.targetCenterY;
+            clockRoot._snapAfterDrag = false;
+
             const positions = Object.assign({}, Config.clockPositions ?? {});
             positions[root.modelData.name] = {
                 x: newCx,
@@ -484,14 +491,6 @@ Item {
                 clockPositions: positions,
                 clock: Object.assign({}, Config.clock, { manualPos: true })
             });
-
-            root._cx = newCx;
-            root._cy = newCy;
-
-            clockRoot._snapAfterDrag = true;
-            clockRoot.currentCx = clockRoot.targetCx;
-            clockRoot.currentCy = clockRoot.targetCenterY;
-            clockRoot._snapAfterDrag = false;
         }
         onResizeStarted: {
             root._resizeActive = true;

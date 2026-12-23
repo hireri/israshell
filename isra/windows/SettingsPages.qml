@@ -86,6 +86,16 @@ Singleton {
             source: "DockPage.qml"
         },
         {
+            key: "presets",
+            tint: "#b39bc8",
+            titleKey: "settingsWindow.presets",
+            sublabelKey: "settingsWindow.presets_sublabel",
+            icon: "palette",
+            iconTransition: "circle",
+            group: 2,
+            source: "PresetsPage.qml"
+        },
+        {
             key: "gameoverlay",
             tint: "#aa92c9",
             titleKey: "settingsWindow.game_overlay",
