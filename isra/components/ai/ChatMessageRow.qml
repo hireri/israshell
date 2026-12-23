@@ -12,14 +12,23 @@ Item {
 
     required property var entry
     required property string username
-    required property string modelDisplayName
-    required property string modelShapeName
 
     property bool canRegenerate: false
 
     readonly property bool isUser: entry.role === "user"
     readonly property bool isError: entry.isError === true
     readonly property string messageText: entry.text ?? ""
+    readonly property string displayName: {
+        if (root.isUser)
+            return root.username;
+        const name = String(root.entry.providerName || Config.providerLabel(root.entry.provider));
+        const model = String(root.entry.model ?? "").trim();
+        const norm = s => String(s).toLowerCase().replace(/[\s\-_.]+/g, "");
+        if (model === "" || norm(model) === norm(name))
+            return name;
+        return name + " · " + model;
+    }
+    readonly property string shapeName: root.entry.shape || AiAssistantService.shapeFor(root.entry.provider || Config.aiAssistant.provider)
     readonly property real avatarSize: 30
     readonly property real maxContentWidth: width * 0.86
     readonly property real contentMaxWidth: maxContentWidth - avatarSize - 10
@@ -60,6 +69,8 @@ Item {
             root._playEntrance();
     }
 
+    onEntryChanged: root._playEntrance()
+
     ParallelAnimation {
         id: entranceAnim
         NumberAnimation {
@@ -98,7 +109,7 @@ Item {
                 anchors.centerIn: parent
                 visible: !root.isUser
                 shapeSize: parent.width * 0.58
-                name: root.modelShapeName
+                name: root.shapeName
                 color: Colors.md3.on_primary_container
             }
         }
@@ -131,7 +142,7 @@ Item {
             anchors.leftMargin: root.isUser ? 0 : root.avatarSize + 10
             anchors.right: root.isUser ? parent.right : undefined
             anchors.rightMargin: root.isUser ? root.avatarSize + 10 : 0
-            text: root.isUser ? root.username : root.modelDisplayName
+            text: root.displayName
             horizontalAlignment: root.isUser ? Text.AlignRight : Text.AlignLeft
             color: Colors.md3.on_surface_variant
             font.pixelSize: 12
@@ -179,8 +190,8 @@ Item {
         MorphButton {
             id: regenBtn
             visible: root.canRegenerate && !root.isError
-            anchors.left: copyBtn.right
-            anchors.leftMargin: 6
+            anchors.left: copyBtn.visible ? copyBtn.right : nameText.right
+            anchors.leftMargin: copyBtn.visible ? 6 : 8
             anchors.verticalCenter: nameText.verticalCenter
             size: 22
             iconSize: 13
@@ -228,6 +239,8 @@ Item {
                 visible: !root.isUser
                 anchors.left: parent.left
                 text: root.messageText
+                toolSteps: root.entry.toolSteps ?? []
+                citations: root.entry.citations ?? []
                 isError: root.isError
                 maxWidth: root.contentMaxWidth
             }

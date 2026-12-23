@@ -19,6 +19,20 @@ PageBase {
 
     property bool creatingProvider: false
 
+    readonly property var currentProviderCfg: Config.aiAssistant.providers[Config.aiAssistant.provider] ?? null
+    readonly property bool currentSupportsTools: currentProviderCfg?.supportsTools ?? false
+    readonly property bool currentSupportsWebSearch: {
+        const cfg = pageRoot.currentProviderCfg;
+        if (!cfg)
+            return false;
+        if (cfg.supportsTools)
+            return true;
+        if (cfg.apiType === "gemini")
+            return true;
+        const ep = (cfg.endpoint ?? "").toLowerCase();
+        return ep.includes("openrouter.ai") || ep.includes("api.perplexity.ai");
+    }
+
     function confirmAddProvider() {
         const name = providerNameField.text.trim();
         if (name)
@@ -32,9 +46,8 @@ PageBase {
         pageRoot.creatingProvider = false;
     }
 
-    function prettyProviderName(key) {
-        const s = key.replace(/[-_]/g, " ");
-        return s.charAt(0).toUpperCase() + s.slice(1);
+    function providerLabel(key) {
+        return Config.providerLabel(key);
     }
 
     function updateAiAssistant(changes) {
@@ -50,6 +63,32 @@ PageBase {
                 [provider]: Object.assign({}, Config.aiAssistant.providers[provider], changes)
             })
         });
+    }
+
+    function updateProviderTools(changes) {
+        const provider = Config.aiAssistant.provider;
+        const curTools = Config.aiAssistant.providers[provider]?.tools ?? {};
+        updateProvider({
+            tools: Object.assign({}, curTools, changes)
+        });
+    }
+
+    function autoSearchHint(cfg) {
+        if (!cfg)
+            return Localization.t("aiAssistantPage.auto_search_fallback");
+        const ep = (cfg.endpoint ?? "").toLowerCase();
+        const model = (cfg.model ?? "").toLowerCase();
+        if (cfg.apiType === "gemini")
+            return Localization.t("aiAssistantPage.auto_search_gemini");
+        if (cfg.apiType === "openai") {
+            if (ep.includes("openrouter.ai"))
+                return Localization.t("aiAssistantPage.auto_search_openrouter");
+            if (ep.includes("api.perplexity.ai"))
+                return Localization.t("aiAssistantPage.auto_search_perplexity");
+            if (ep.includes("api.openai.com") && model.includes("search-preview"))
+                return Localization.t("aiAssistantPage.auto_search_openai");
+        }
+        return Localization.t("aiAssistantPage.auto_search_fallback");
     }
 
     function addProvider(name) {
@@ -68,12 +107,20 @@ PageBase {
             provider: key,
             providers: Object.assign({}, Config.aiAssistant.providers, {
                 [key]: {
+                    name: name.trim(),
                     apiType: "openai",
                     model: "",
                     endpoint: "https://api.openai.com/v1",
                     requiresAuth: true,
                     supportsTools: false,
-                    supportsVision: false
+                    supportsVision: false,
+                    webSearchMode: "auto",
+                    tools: {
+                        webSearch: false,
+                        systemInfo: false,
+                        systemControl: false,
+                        shellSettings: false
+                    }
                 }
             })
         });
@@ -125,7 +172,7 @@ PageBase {
                 SelectField {
                     visible: !pageRoot.creatingProvider
                     options: Object.keys(Config.aiAssistant.providers).map(k => ({
-                            label: pageRoot.prettyProviderName(k),
+                            label: pageRoot.providerLabel(k),
                             value: k
                         }))
                     currentValue: Config.aiAssistant.provider
@@ -299,12 +346,88 @@ PageBase {
         }
 
         SettingSwitch {
-            isLast: true
             label: Localization.t("aiAssistantPage.supports_image_attachments")
             sublabel: Localization.t("aiAssistantPage.allow_attaching_images_to_messages")
-            checked: Config.aiAssistant.providers[Config.aiAssistant.provider]?.supportsVision ?? false
+            checked: pageRoot.currentProviderCfg?.supportsVision ?? false
             onToggled: v => pageRoot.updateProvider({
                     supportsVision: v
+                })
+        }
+
+        SettingSwitch {
+            isLast: !pageRoot.currentSupportsTools && !pageRoot.currentSupportsWebSearch
+            label: Localization.t("aiAssistantPage.supports_tools")
+            sublabel: Localization.t("aiAssistantPage.supports_tools_sub")
+            checked: pageRoot.currentSupportsTools
+            onToggled: v => pageRoot.updateProvider({
+                    supportsTools: v
+                })
+        }
+
+        SettingSwitch {
+            visible: pageRoot.currentSupportsWebSearch
+            isLast: !pageRoot.currentSupportsTools && !(pageRoot.currentProviderCfg?.tools?.webSearch ?? false)
+            label: Localization.t("aiAssistantPage.tool_web_search")
+            sublabel: Localization.t("aiAssistantPage.tool_web_search_sub")
+            checked: pageRoot.currentProviderCfg?.tools?.webSearch ?? false
+            onToggled: v => pageRoot.updateProviderTools({
+                    webSearch: v
+                })
+        }
+
+        SettingSelect {
+            visible: pageRoot.currentSupportsWebSearch && (pageRoot.currentProviderCfg?.tools?.webSearch ?? false)
+            isLast: !pageRoot.currentSupportsTools
+            label: Localization.t("aiAssistantPage.web_search_mode")
+            sublabel: pageRoot.autoSearchHint(pageRoot.currentProviderCfg)
+            options: [
+                {
+                    label: Localization.t("aiAssistantPage.web_search_auto"),
+                    value: "auto"
+                },
+                {
+                    label: Localization.t("aiAssistantPage.web_search_native"),
+                    value: "native"
+                },
+                {
+                    label: Localization.t("aiAssistantPage.web_search_fallback"),
+                    value: "fallback"
+                }
+            ]
+            currentValue: pageRoot.currentProviderCfg?.webSearchMode ?? "auto"
+            onSelected: v => pageRoot.updateProvider({
+                    webSearchMode: v
+                })
+        }
+
+        SettingSwitch {
+            visible: pageRoot.currentSupportsTools
+            label: Localization.t("aiAssistantPage.tool_system_info")
+            sublabel: Localization.t("aiAssistantPage.tool_system_info_sub")
+            checked: pageRoot.currentProviderCfg?.tools?.systemInfo ?? false
+            onToggled: v => pageRoot.updateProviderTools({
+                    systemInfo: v
+                })
+        }
+
+        SettingSwitch {
+            visible: pageRoot.currentSupportsTools
+            label: Localization.t("aiAssistantPage.tool_system_control")
+            sublabel: Localization.t("aiAssistantPage.tool_system_control_sub")
+            checked: pageRoot.currentProviderCfg?.tools?.systemControl ?? false
+            onToggled: v => pageRoot.updateProviderTools({
+                    systemControl: v
+                })
+        }
+
+        SettingSwitch {
+            visible: pageRoot.currentSupportsTools
+            isLast: true
+            label: Localization.t("aiAssistantPage.tool_shell_settings")
+            sublabel: Localization.t("aiAssistantPage.tool_shell_settings_sub")
+            checked: pageRoot.currentProviderCfg?.tools?.shellSettings ?? false
+            onToggled: v => pageRoot.updateProviderTools({
+                    shellSettings: v
                 })
         }
     }

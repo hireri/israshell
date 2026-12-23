@@ -29,6 +29,14 @@ Singleton {
     property bool hasError: false
     property string errorText: ""
 
+    property var activeToolSteps: []
+    property var activeCitations: []
+    readonly property var visibleHistory: history.filter(h => !h.hidden)
+    // Identity (provider key, display name, model, avatar shape) of the turn currently
+    // being generated. Stamped onto every assistant entry so old replies keep the
+    // provider/model that actually produced them when the user switches mid-chat.
+    property var turnIdentity: ({})
+
     readonly property int maxAttachments: 5
 
     property int _parsedLength: 0
@@ -37,6 +45,18 @@ Singleton {
     property var _pendingSubmitAttachments: []
     property bool _resendOnly: false
     property var _activeXhr: null
+    property int _toolRound: 0
+    readonly property int _maxToolRounds: 5
+    property bool _forceFallbackSearch: false
+    property bool _usedNativeSearch: false
+    property bool _retriedFromNativeSearch: false
+    property var _nativeSearchBlocked: ({})
+    property var _activeCfg: null
+    property string _activeProviderKey: ""
+    property var _pendingToolCalls: []
+    property var _activeToolCancel: null
+    property var _turnToolSteps: []
+    property var _turnCitations: []
 
     readonly property var _mimeByExt: ({
             png: "image/png",
@@ -46,6 +66,36 @@ Singleton {
             gif: "image/gif",
             bmp: "image/bmp"
         })
+
+    readonly property var _shapeNames: ["circle", "square", "slanted", "arch", "fan", "arrow", "semiCircle", "oval", "pill", "triangle", "diamond", "clamShell", "pentagon", "gem", "sunny", "verySunny", "cookie4", "cookie6", "cookie7", "cookie9", "cookie12", "ghostish", "clover4", "clover8", "burst", "softBurst", "boom", "softBoom", "flower", "puffy", "puffyDiamond", "pixelCircle", "pixelTriangle", "bun", "heart"]
+
+    function shapeFor(key: string): string {
+        const s = String(key ?? "");
+        let h = 0;
+        for (let i = 0; i < s.length; i++)
+            h = (h * 31 + s.charCodeAt(i)) | 0;
+        return root._shapeNames[Math.abs(h) % root._shapeNames.length];
+    }
+
+    function identityFor(providerKey): var {
+        const key = (providerKey && Config.aiAssistant.providers[providerKey]) ? providerKey : Config.aiAssistant.provider;
+        const cfg = Config.aiAssistant.providers[key] ?? {};
+        return {
+            provider: key,
+            providerName: Config.providerLabel(key),
+            model: cfg.model ?? "",
+            shape: root.shapeFor(key)
+        };
+    }
+
+    function _assistantEntry(fields): var {
+        return Object.assign({
+            role: "model",
+            text: "",
+            toolSteps: [],
+            citations: []
+        }, root.turnIdentity, fields);
+    }
 
     function currentProviderSupportsVision(): bool {
         return Config.aiAssistant.providers[Config.aiAssistant.provider]?.supportsVision === true;
@@ -137,7 +187,7 @@ Singleton {
     }
 
     function copyLastAnswer(): void {
-        const last = root.history.slice().reverse().find(h => h.role === "model");
+        const last = root.visibleHistory.slice().reverse().find(h => h.role === "model");
         if (last)
             root.copyText(last.text);
     }
@@ -246,23 +296,37 @@ Singleton {
         root._activeXhr = null;
         if (xhr)
             xhr.abort();
+        const cancelTools = root._activeToolCancel;
+        root._activeToolCancel = null;
+        if (cancelTools)
+            cancelTools();
         if (root.isStreaming) {
             if (root.awaitingFirstToken) {
-                const last = root.history[root.history.length - 1];
-                if (last?.role === "user")
-                    root.history = root.history.slice(0, -1);
+                let lastVisibleIdx = root.history.length - 1;
+                while (lastVisibleIdx >= 0 && root.history[lastVisibleIdx].hidden)
+                    lastVisibleIdx--;
+                if (lastVisibleIdx >= 0 && root.history[lastVisibleIdx].role === "user")
+                    root.history = root.history.slice(0, lastVisibleIdx);
+                else if (lastVisibleIdx < root.history.length - 1)
+                    root.history = root.history.slice(0, lastVisibleIdx + 1);
             } else if (root.streamedAnswer !== "") {
                 _displayFlushTimer.stop();
                 root.displayedAnswer = root.streamedAnswer;
-                root.history = root.history.concat([{
-                        role: "model",
-                        text: root.streamedAnswer,
-                        _skipEntranceAnim: true
-                    }]);
+                root.history = root.history.concat([root._assistantEntry({
+                            text: root.streamedAnswer,
+                            toolSteps: root._turnToolSteps.slice(),
+                            citations: root._turnCitations.slice(),
+                            _skipEntranceAnim: true
+                        })]);
             }
             root.isStreaming = false;
             root.awaitingFirstToken = false;
         }
+        root.activeToolSteps = [];
+        root.activeCitations = [];
+        root._turnToolSteps = [];
+        root._turnCitations = [];
+        root._pendingToolCalls = [];
     }
 
     function clearHistory(): void {
@@ -273,6 +337,17 @@ Singleton {
         root.hasError = false;
         root.errorText = "";
         root.pendingAttachments = [];
+        root._toolRound = 0;
+        root._forceFallbackSearch = false;
+        root._usedNativeSearch = false;
+        root._activeCfg = null;
+        root.turnIdentity = root.identityFor(Config.aiAssistant.provider);
+        root._pendingToolCalls = [];
+        root._activeToolCancel = null;
+        root._turnToolSteps = [];
+        root._turnCitations = [];
+        root.activeToolSteps = [];
+        root.activeCitations = [];
     }
 
     function toggle(): void {
@@ -301,15 +376,19 @@ Singleton {
         root._trySubmit();
     }
 
-    readonly property bool canRetry: !isStreaming && hasError && history[history.length - 1]?.role === "user"
+    readonly property bool canRetry: !isStreaming && hasError && visibleHistory.length > 0 && visibleHistory[visibleHistory.length - 1]?.role === "user"
 
-    readonly property bool canRegenerate: !isStreaming && history.length > 0 && (history[history.length - 1].role === "model" ? history.length > 1 : hasError)
+    readonly property bool canRegenerate: !isStreaming && visibleHistory.length > 0 && (visibleHistory[visibleHistory.length - 1].role === "model" ? visibleHistory.length > 1 : hasError)
 
     function regenerate(): void {
         if (!root.canRegenerate)
             return;
-        if (root.history[root.history.length - 1].role === "model")
-            root.history = root.history.slice(0, -1);
+        let idx = root.history.length - 1;
+        while (idx >= 0 && root.history[idx].role !== "user")
+            idx--;
+        if (idx < 0)
+            return;
+        root.history = root.history.slice(0, idx + 1);
         root.streamedAnswer = "";
         root.displayedAnswer = "";
         root._resendOnly = true;
@@ -323,10 +402,12 @@ Singleton {
     }
 
     function _trySubmit(): void {
-        const cfg = Config.aiAssistant.providers[Config.aiAssistant.provider];
+        const providerKey = Config.aiAssistant.provider;
+        root.turnIdentity = root.identityFor(providerKey);
+        const cfg = Config.aiAssistant.providers[providerKey];
         if (!cfg) {
             root.hasError = true;
-            root.errorText = Localization.t("aiAssistant.unknown_provider").arg(Config.aiAssistant.provider);
+            root.errorText = Localization.t("aiAssistant.unknown_provider").arg(providerKey);
             return;
         }
         if (cfg.requiresAuth && !Secrets.ready) {
@@ -348,11 +429,26 @@ Singleton {
                     text: text,
                     attachments: attachments
                 }]);
+        root.streamedAnswer = "";
+        root.displayedAnswer = "";
         root.awaitingFirstToken = true;
         root._parsedLength = 0;
         root._streamBuffer = "";
         root.hasError = false;
         root.errorText = "";
+        root._toolRound = 0;
+        const blockKey = providerKey + "|" + (cfg.model ?? "");
+        root._activeProviderKey = blockKey;
+        root._forceFallbackSearch = (cfg.webSearchMode ?? "auto") === "auto" && root._nativeSearchBlocked[blockKey] === true;
+        root._usedNativeSearch = false;
+        root._retriedFromNativeSearch = false;
+        root._activeCfg = cfg;
+        root._pendingToolCalls = [];
+        root._activeToolCancel = null;
+        root._turnToolSteps = [];
+        root._turnCitations = [];
+        root.activeToolSteps = [];
+        root.activeCitations = [];
         root.isStreaming = true;
 
         root._dispatch(cfg, text);
@@ -397,14 +493,60 @@ Singleton {
         }
     }
 
+    function _safeJsonObj(content) {
+        if (content && typeof content === "object" && !Array.isArray(content))
+            return content;
+        try {
+            const parsed = JSON.parse(content);
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+                return parsed;
+            return { result: parsed };
+        } catch (e) {
+            return { result: String(content ?? "") };
+        }
+    }
+
+    function _addCitation(title, url): void {
+        if (!url || typeof url !== "string")
+            return;
+        const cleanUrl = url.trim();
+        if (cleanUrl === "")
+            return;
+        if (root._turnCitations.some(c => c.url === cleanUrl))
+            return;
+        const cleanTitle = (title && String(title).trim() !== "") ? String(title).trim() : cleanUrl;
+        root._turnCitations = root._turnCitations.concat([{
+                title: cleanTitle,
+                url: cleanUrl
+            }]);
+        root.activeCitations = root._turnCitations;
+    }
+
     function _requestGemini(cfg): void {
-        const key = cfg.requiresAuth ? Secrets.get(Config.aiAssistant.provider) : "";
+        const providerKey = root.turnIdentity.provider || Config.aiAssistant.provider;
+        const key = cfg.requiresAuth ? Secrets.get(providerKey) : "";
         if (cfg.requiresAuth && key === "") {
-            root._fail(Localization.t("aiAssistant.no_api_key").arg(Config.aiAssistant.provider));
+            root._fail(Localization.t("aiAssistant.no_api_key").arg(providerKey));
             return;
         }
 
+        const strategy = AiTools.resolveWebSearchStrategy(cfg, root._forceFallbackSearch);
+        const nativeKind = strategy.startsWith("native:") ? strategy.slice(7) : "";
+        const activeTools = AiTools.activeToolsFor(cfg, root._forceFallbackSearch);
+        root._usedNativeSearch = (nativeKind !== "");
+
         const contents = root.history.map(h => {
+            if (h.role === "tool") {
+                return {
+                    role: "user",
+                    parts: (h.toolResults ?? []).map(r => ({
+                            functionResponse: {
+                                name: r.name,
+                                response: root._safeJsonObj(r.content)
+                            }
+                        }))
+                };
+            }
             const parts = [];
             const text = root._effectiveTextForTurn(h);
             if (text)
@@ -418,6 +560,19 @@ Singleton {
                         data: img.base64
                     }
                 });
+            }
+            if (h.role === "model" && Array.isArray(h.toolCalls)) {
+                for (const tc of h.toolCalls) {
+                    const callPart = {
+                        functionCall: {
+                            name: tc.name,
+                            args: tc.args ?? {}
+                        }
+                    };
+                    if (tc.thoughtSignature)
+                        callPart.thoughtSignature = tc.thoughtSignature;
+                    parts.push(callPart);
+                }
             }
             return {
                 role: h.role,
@@ -435,11 +590,14 @@ Singleton {
                         text: systemPrompt
                     }]
             };
+        const geminiTools = AiTools.toGeminiTools(activeTools, nativeKind);
+        if (geminiTools && geminiTools.length > 0)
+            body.tools = geminiTools;
 
         const xhr = new XMLHttpRequest();
         root._activeXhr = xhr;
         xhr.onreadystatechange = function () {
-            root._handleSseProgress(xhr, root._extractGeminiDelta);
+            root._handleSseProgress(xhr, root._consumeGeminiFrame);
         };
         xhr.open("POST", cfg.endpoint + "/models/" + cfg.model + ":streamGenerateContent?alt=sse");
         xhr.setRequestHeader("Content-Type", "application/json");
@@ -448,18 +606,68 @@ Singleton {
         xhr.send(JSON.stringify(body));
     }
 
-    function _extractGeminiDelta(json): string {
-        return json?.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+    function _consumeGeminiFrame(json): void {
+        const parts = json?.candidates?.[0]?.content?.parts ?? [];
+        for (const part of parts) {
+            if (part?.text && part.thought !== true)
+                root._appendDelta(part.text);
+            if (part?.functionCall) {
+                root._pendingToolCalls.push({
+                    id: "gemini_" + root._pendingToolCalls.length,
+                    name: part.functionCall.name,
+                    args: part.functionCall.args ?? {},
+                    thoughtSignature: part.thoughtSignature ?? part.thought_signature ?? ""
+                });
+            }
+        }
+        const chunks = json?.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
+        for (const chunk of chunks) {
+            if (chunk?.web?.uri)
+                root._addCitation(chunk.web.title || chunk.web.uri, chunk.web.uri);
+        }
     }
 
     function _requestOpenAi(cfg): void {
-        const key = cfg.requiresAuth ? Secrets.get(Config.aiAssistant.provider) : "";
+        const providerKey = root.turnIdentity.provider || Config.aiAssistant.provider;
+        const key = cfg.requiresAuth ? Secrets.get(providerKey) : "";
         if (cfg.requiresAuth && key === "") {
-            root._fail(Localization.t("aiAssistant.no_api_key").arg(Config.aiAssistant.provider));
+            root._fail(Localization.t("aiAssistant.no_api_key").arg(providerKey));
             return;
         }
 
-        const messages = root.history.map(h => {
+        const strategy = AiTools.resolveWebSearchStrategy(cfg, root._forceFallbackSearch);
+        const nativeKind = strategy.startsWith("native:") ? strategy.slice(7) : "";
+        const activeTools = AiTools.activeToolsFor(cfg, root._forceFallbackSearch);
+        root._usedNativeSearch = (nativeKind !== "");
+
+        const messages = [];
+        for (const h of root.history) {
+            if (h.role === "tool") {
+                for (const r of (h.toolResults ?? [])) {
+                    messages.push({
+                        role: "tool",
+                        tool_call_id: r.id,
+                        name: r.name,
+                        content: typeof r.content === "string" ? r.content : JSON.stringify(r.content ?? "")
+                    });
+                }
+                continue;
+            }
+            if (h.role === "model" && Array.isArray(h.toolCalls)) {
+                messages.push({
+                    role: "assistant",
+                    content: h.text || null,
+                    tool_calls: h.toolCalls.map(tc => ({
+                            id: tc.id,
+                            type: "function",
+                            function: {
+                                name: tc.name,
+                                arguments: JSON.stringify(tc.args ?? {})
+                            }
+                        }))
+                });
+                continue;
+            }
             const text = root._effectiveTextForTurn(h);
             const images = (h.attachments ?? []).filter(a => a.kind === "image");
             if (images.length > 0) {
@@ -477,16 +685,17 @@ Singleton {
                         }
                     });
                 }
-                return {
+                messages.push({
                     role: h.role === "model" ? "assistant" : "user",
                     content: content
-                };
+                });
+            } else {
+                messages.push({
+                    role: h.role === "model" ? "assistant" : "user",
+                    content: text
+                });
             }
-            return {
-                role: h.role === "model" ? "assistant" : "user",
-                content: text
-            };
-        });
+        }
 
         const systemPrompt = root._resolveSystemPrompt();
         if (systemPrompt)
@@ -495,34 +704,112 @@ Singleton {
                 content: systemPrompt
             });
 
+        const body = {
+            model: cfg.model,
+            messages: messages,
+            stream: true
+        };
+        const openAiTools = AiTools.toOpenAiTools(activeTools);
+        if (openAiTools && openAiTools.length > 0)
+            body.tools = openAiTools;
+        if (nativeKind === "openrouter_web")
+            body.plugins = [{ id: "web" }];
+        if (nativeKind === "openai_search_preview")
+            body.web_search_options = {};
+
         const xhr = new XMLHttpRequest();
         root._activeXhr = xhr;
         xhr.onreadystatechange = function () {
-            root._handleSseProgress(xhr, root._extractOpenAiDelta);
+            root._handleSseProgress(xhr, root._consumeOpenAiFrame);
         };
         xhr.open("POST", cfg.endpoint + "/chat/completions");
         xhr.setRequestHeader("Content-Type", "application/json");
         if (cfg.requiresAuth)
             xhr.setRequestHeader("Authorization", "Bearer " + key);
-        xhr.send(JSON.stringify({
-                model: cfg.model,
-                messages: messages,
-                stream: true
-            }));
+        xhr.send(JSON.stringify(body));
     }
 
-    function _extractOpenAiDelta(json): string {
-        return json?.choices?.[0]?.delta?.content ?? "";
+    function _consumeOpenAiFrame(json): void {
+        const delta = json?.choices?.[0]?.delta;
+        if (delta?.content)
+            root._appendDelta(delta.content);
+        if (Array.isArray(delta?.tool_calls)) {
+            for (const tc of delta.tool_calls) {
+                const idx = tc.index ?? 0;
+                while (root._pendingToolCalls.length <= idx)
+                    root._pendingToolCalls.push({ id: "", name: "", argumentsText: "" });
+                const acc = root._pendingToolCalls[idx];
+                if (tc.id && tc.id !== acc.id)
+                    acc.id += tc.id;
+                if (tc.function?.name)
+                    acc.name += tc.function.name;
+                if (tc.function?.arguments)
+                    acc.argumentsText += tc.function.arguments;
+            }
+        }
+        const annotations = delta?.annotations ?? json?.choices?.[0]?.message?.annotations;
+        if (Array.isArray(annotations)) {
+            for (const ann of annotations) {
+                const uc = ann?.url_citation ?? ann;
+                if (uc?.url)
+                    root._addCitation(uc.title || uc.url, uc.url);
+            }
+        }
+        if (Array.isArray(json?.search_results)) {
+            for (const sr of json.search_results) {
+                if (sr?.url)
+                    root._addCitation(sr.title || sr.url, sr.url);
+            }
+        }
+        if (Array.isArray(json?.citations)) {
+            for (const c of json.citations) {
+                if (typeof c === "string")
+                    root._addCitation(c, c);
+                else if (c?.url)
+                    root._addCitation(c.title || c.url, c.url);
+            }
+        }
     }
 
     function _requestOllama(cfg): void {
-        const key = cfg.requiresAuth ? Secrets.get(Config.aiAssistant.provider) : "";
+        const providerKey = root.turnIdentity.provider || Config.aiAssistant.provider;
+        const key = cfg.requiresAuth ? Secrets.get(providerKey) : "";
         if (cfg.requiresAuth && key === "") {
-            root._fail(Localization.t("aiAssistant.no_api_key").arg(Config.aiAssistant.provider));
+            root._fail(Localization.t("aiAssistant.no_api_key").arg(providerKey));
             return;
         }
 
-        const messages = root.history.map(h => {
+        const activeTools = AiTools.activeToolsFor(cfg, root._forceFallbackSearch);
+        root._usedNativeSearch = false;
+
+        const messages = [];
+        for (const h of root.history) {
+            if (h.role === "tool") {
+                for (const r of (h.toolResults ?? [])) {
+                    messages.push({
+                        role: "tool",
+                        tool_call_id: r.id,
+                        name: r.name,
+                        content: typeof r.content === "string" ? r.content : JSON.stringify(r.content ?? "")
+                    });
+                }
+                continue;
+            }
+            if (h.role === "model" && Array.isArray(h.toolCalls)) {
+                messages.push({
+                    role: "assistant",
+                    content: h.text ?? "",
+                    tool_calls: h.toolCalls.map(tc => ({
+                            id: tc.id,
+                            type: "function",
+                            function: {
+                                name: tc.name,
+                                arguments: tc.args ?? {}
+                            }
+                        }))
+                });
+                continue;
+            }
             const msg = {
                 role: h.role === "model" ? "assistant" : "user",
                 content: root._effectiveTextForTurn(h)
@@ -530,8 +817,8 @@ Singleton {
             const images = (h.attachments ?? []).filter(a => a.kind === "image").map(a => a.base64);
             if (images.length > 0)
                 msg.images = images;
-            return msg;
-        });
+            messages.push(msg);
+        }
 
         const systemPrompt = root._resolveSystemPrompt();
         if (systemPrompt)
@@ -539,6 +826,15 @@ Singleton {
                 role: "system",
                 content: systemPrompt
             });
+
+        const body = {
+            model: cfg.model,
+            messages: messages,
+            stream: true
+        };
+        const ollamaTools = AiTools.toOpenAiTools(activeTools);
+        if (ollamaTools && ollamaTools.length > 0)
+            body.tools = ollamaTools;
 
         const xhr = new XMLHttpRequest();
         root._activeXhr = xhr;
@@ -549,11 +845,7 @@ Singleton {
         xhr.setRequestHeader("Content-Type", "application/json");
         if (cfg.requiresAuth)
             xhr.setRequestHeader("Authorization", "Bearer " + key);
-        xhr.send(JSON.stringify({
-                model: cfg.model,
-                messages: messages,
-                stream: true
-            }));
+        xhr.send(JSON.stringify(body));
     }
 
     function _drainBuffer(xhr, delimiter) {
@@ -574,17 +866,49 @@ Singleton {
         return { parts: parts, isDone: isDone };
     }
 
-    function _handleSseProgress(xhr, extractDelta): void {
+    function _handleSseProgress(xhr, consumeFrame): void {
         if (xhr !== root._activeXhr)
             return;
         const drained = root._drainBuffer(xhr, "\n\n");
-        root._consumeSseFrames(drained.parts, extractDelta);
+        root._consumeSseFrames(drained.parts, consumeFrame);
 
         if (drained.isDone) {
-            if (xhr.status === 200)
+            if (xhr.status === 200) {
+                if (root._retriedFromNativeSearch) {
+                    const blocked = Object.assign({}, root._nativeSearchBlocked);
+                    blocked[root._activeProviderKey] = true;
+                    root._nativeSearchBlocked = blocked;
+                    root._retriedFromNativeSearch = false;
+                }
                 root._finishStream();
-            else
-                root._fail(root._shortErrorMessage(xhr.status, xhr.responseText));
+            } else {
+                console.log("AiAssistantService: HTTP", xhr.status, (xhr.responseText ?? "").slice(0, 500));
+                // Provider-native web search can fail for reasons unrelated to the prompt
+                // (e.g. Gemini grounding needs a billed key and answers 429 RESOURCE_EXHAUSTED,
+                //  or the model does not support google_search alongside function declarations).
+                // In auto mode retry once with the local web_search tool instead of surfacing the error.
+                const retryableNative = xhr.status !== 401
+                    && root._usedNativeSearch
+                    && !root._forceFallbackSearch
+                    && (root._activeCfg?.webSearchMode ?? "auto") === "auto";
+                if (retryableNative) {
+                    console.log("AiAssistantService: native web search failed with HTTP", xhr.status, "- retrying with fallback web_search tool");
+                    root._activeXhr = null;
+                    _displayFlushTimer.stop();
+                    root._forceFallbackSearch = true;
+                    root._retriedFromNativeSearch = true;
+                    root._usedNativeSearch = false;
+                    root._parsedLength = 0;
+                    root._streamBuffer = "";
+                    root._pendingToolCalls = [];
+                    root.streamedAnswer = "";
+                    root.displayedAnswer = "";
+                    root.awaitingFirstToken = true;
+                    root._dispatch(root._activeCfg, "");
+                } else {
+                    root._fail(root._shortErrorMessage(xhr.status, xhr.responseText));
+                }
+            }
         }
     }
 
@@ -615,7 +939,7 @@ Singleton {
         }
     }
 
-    function _consumeSseFrames(frames, extractDelta): void {
+    function _consumeSseFrames(frames, consumeFrame): void {
         for (const frame of frames) {
             const line = frame.trim();
             if (!line.startsWith("data:"))
@@ -625,7 +949,7 @@ Singleton {
                 continue;
             try {
                 const json = JSON.parse(payload);
-                root._appendDelta(extractDelta(json));
+                consumeFrame(json);
             } catch (e) {
                 console.log("AiAssistantService: SSE parse error:", e, payload);
             }
@@ -656,6 +980,23 @@ Singleton {
             try {
                 const json = JSON.parse(line);
                 root._appendDelta(json?.message?.content ?? "");
+                if (Array.isArray(json?.message?.tool_calls)) {
+                    for (const tc of json.message.tool_calls) {
+                        let args = tc.function?.arguments ?? {};
+                        if (typeof args === "string") {
+                            try {
+                                args = JSON.parse(args);
+                            } catch (e) {
+                                args = {};
+                            }
+                        }
+                        root._pendingToolCalls.push({
+                            id: tc.id || ("ollama_" + root._pendingToolCalls.length),
+                            name: tc.function?.name ?? "",
+                            args: args
+                        });
+                    }
+                }
                 if (json?.done === true)
                     sawDone = true;
             } catch (e) {
@@ -670,15 +1011,124 @@ Singleton {
         if (!root.isStreaming)
             return;
         _displayFlushTimer.stop();
-        const wasVisible = !root.awaitingFirstToken;
+
+        const calls = [];
+        for (let i = 0; i < root._pendingToolCalls.length; i++) {
+            const tc = root._pendingToolCalls[i];
+            if (!tc || !tc.name)
+                continue;
+            let args = tc.args;
+            if (args === undefined) {
+                args = {};
+                if (typeof tc.argumentsText === "string" && tc.argumentsText.trim() !== "") {
+                    try {
+                        args = JSON.parse(tc.argumentsText);
+                    } catch (e) {
+                        args = {};
+                    }
+                }
+            }
+            calls.push({
+                id: tc.id || ("call_" + i),
+                name: tc.name,
+                args: args ?? {},
+                thoughtSignature: tc.thoughtSignature ?? ""
+            });
+        }
+        root._pendingToolCalls = [];
+
+        if (calls.length > 0 && root._toolRound < root._maxToolRounds) {
+            root.history = root.history.concat([{
+                    role: "model",
+                    text: root.awaitingFirstToken ? "" : root.streamedAnswer,
+                    toolCalls: calls,
+                    hidden: true
+                }]);
+
+            const baseStepIndex = root._turnToolSteps.length;
+            const newSteps = calls.map(c => ({
+                    name: c.name,
+                    label: AiTools.toolLabel(c.name, c.args),
+                    status: "running",
+                    summary: ""
+                }));
+            root._turnToolSteps = root._turnToolSteps.concat(newSteps);
+            root.activeToolSteps = root._turnToolSteps.slice();
+
+            let batchFinished = false;
+            const cancelFn = AiTools.executeBatch(calls, (idx, info) => {
+                if (!root.isStreaming || batchFinished)
+                    return;
+                const stepIdx = baseStepIndex + idx;
+                if (stepIdx >= 0 && stepIdx < root._turnToolSteps.length) {
+                    const updated = root._turnToolSteps.slice();
+                    updated[stepIdx] = Object.assign({}, updated[stepIdx], {
+                        status: info?.status ?? updated[stepIdx].status,
+                        summary: info?.summary ?? updated[stepIdx].summary
+                    });
+                    root._turnToolSteps = updated;
+                    root.activeToolSteps = updated.slice();
+                }
+                if (Array.isArray(info?.citations)) {
+                    for (const c of info.citations)
+                        root._addCitation(c.title, c.url);
+                }
+            }, results => {
+                batchFinished = true;
+                root._activeToolCancel = null;
+                if (!root.isStreaming)
+                    return;
+                if (Array.isArray(results)) {
+                    for (let i = 0; i < results.length; i++) {
+                        const r = results[i];
+                        const stepIdx = baseStepIndex + i;
+                        if (stepIdx >= 0 && stepIdx < root._turnToolSteps.length && root._turnToolSteps[stepIdx].status === "running") {
+                            const updated = root._turnToolSteps.slice();
+                            updated[stepIdx] = Object.assign({}, updated[stepIdx], {
+                                status: r?.ok ? "done" : "error"
+                            });
+                            root._turnToolSteps = updated;
+                            root.activeToolSteps = updated.slice();
+                        }
+                        if (Array.isArray(r?.citations)) {
+                            for (const c of r.citations)
+                                root._addCitation(c.title, c.url);
+                        }
+                    }
+                }
+                root.history = root.history.concat([{
+                        role: "tool",
+                        toolResults: results ?? [],
+                        hidden: true
+                    }]);
+                root._toolRound += 1;
+                root.streamedAnswer = "";
+                root.displayedAnswer = "";
+                root.awaitingFirstToken = true;
+                root._parsedLength = 0;
+                root._streamBuffer = "";
+                root._pendingToolCalls = [];
+                root._dispatch(root._activeCfg, "");
+            });
+            if (!batchFinished && root.isStreaming)
+                root._activeToolCancel = cancelFn;
+            return;
+        }
+
+        const wasVisible = !root.awaitingFirstToken || root._turnToolSteps.length > 0;
         const finalText = root.awaitingFirstToken ? "" : root.streamedAnswer;
         root.streamedAnswer = finalText;
         root.displayedAnswer = finalText;
-        root.history = root.history.concat([{
-                role: "model",
-                text: finalText,
-                _skipEntranceAnim: wasVisible
-            }]);
+        root.history = root.history.concat([root._assistantEntry({
+                    text: finalText,
+                    toolSteps: root._turnToolSteps.slice(),
+                    citations: root._turnCitations.slice(),
+                    _skipEntranceAnim: wasVisible
+                })]);
+        root.activeToolSteps = [];
+        root.activeCitations = [];
+        root._turnToolSteps = [];
+        root._turnCitations = [];
         root.isStreaming = false;
         root.awaitingFirstToken = false;
 
@@ -694,6 +1144,11 @@ Singleton {
             return;
         root.isStreaming = false;
         root.awaitingFirstToken = false;
+        root.activeToolSteps = [];
+        root.activeCitations = [];
+        root._turnToolSteps = [];
+        root._turnCitations = [];
+        root._pendingToolCalls = [];
         root.hasError = true;
         root.errorText = message;
     }

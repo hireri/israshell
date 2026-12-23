@@ -34,6 +34,16 @@ Singleton {
         return (visible === undefined ? true : visible) && blurEffects && !GameModeService.active;
     }
 
+    function providerLabel(key) {
+        const providerKey = key || aiAssistant.provider;
+        const p = aiAssistant.providers[providerKey];
+        const custom = typeof p?.name === "string" ? p.name.trim() : "";
+        if (custom !== "")
+            return custom;
+        const s = String(providerKey ?? "").replace(/[-_]/g, " ");
+        return s.charAt(0).toUpperCase() + s.slice(1);
+    }
+
     readonly property bool desktopWidgetsBlurActive: desktopWidgetsBlur && blurAllowed(true)
 
     property bool showBarWeather: true
@@ -265,28 +275,52 @@ Singleton {
             systemPrompt: "You are a helpful assistant embedded in the user's Linux desktop shell. Current time: {time} on {date}. The user is running {distro} with the {compositor} compositor, logged in as {user}. Keep answers concise and practical unless asked to go deeper.",
             providers: {
                 gemini: {
+                    name: "Gemini",
                     apiType: "gemini",
                     model: "gemini-flash-latest",
                     endpoint: "https://generativelanguage.googleapis.com/v1beta",
                     requiresAuth: true,
                     supportsTools: true,
-                    supportsVision: true
+                    supportsVision: true,
+                    webSearchMode: "auto",
+                    tools: {
+                        webSearch: true,
+                        systemInfo: true,
+                        systemControl: false,
+                        shellSettings: false
+                    }
                 },
                 openai: {
+                    name: "OpenAI",
                     apiType: "openai",
                     model: "gpt-4o-mini",
                     endpoint: "https://api.openai.com/v1",
                     requiresAuth: true,
                     supportsTools: true,
-                    supportsVision: true
+                    supportsVision: true,
+                    webSearchMode: "auto",
+                    tools: {
+                        webSearch: true,
+                        systemInfo: true,
+                        systemControl: false,
+                        shellSettings: false
+                    }
                 },
                 ollama: {
+                    name: "Ollama",
                     apiType: "ollama",
                     model: "llama3.2",
                     endpoint: "http://localhost:11434",
                     requiresAuth: false,
                     supportsTools: false,
-                    supportsVision: false
+                    supportsVision: false,
+                    webSearchMode: "auto",
+                    tools: {
+                        webSearch: false,
+                        systemInfo: false,
+                        systemControl: false,
+                        shellSettings: false
+                    }
                 }
             }
         })
@@ -567,28 +601,52 @@ Singleton {
                 systemPrompt: "You are a helpful assistant embedded in the user's Linux desktop shell. Current time: {time} on {date}. The user is running {distro} with the {compositor} compositor, logged in as {user}. Keep answers concise and practical unless asked to go deeper.",
                 providers: {
                     gemini: {
+                        name: "Gemini",
                         apiType: "gemini",
                         model: "gemini-flash-latest",
                         endpoint: "https://generativelanguage.googleapis.com/v1beta",
                         requiresAuth: true,
                         supportsTools: true,
-                        supportsVision: true
+                        supportsVision: true,
+                        webSearchMode: "auto",
+                        tools: {
+                            webSearch: true,
+                            systemInfo: true,
+                            systemControl: false,
+                            shellSettings: false
+                        }
                     },
                     openai: {
+                        name: "OpenAI",
                         apiType: "openai",
                         model: "gpt-4o-mini",
                         endpoint: "https://api.openai.com/v1",
                         requiresAuth: true,
                         supportsTools: true,
-                        supportsVision: true
+                        supportsVision: true,
+                        webSearchMode: "auto",
+                        tools: {
+                            webSearch: true,
+                            systemInfo: true,
+                            systemControl: false,
+                            shellSettings: false
+                        }
                     },
                     ollama: {
+                        name: "Ollama",
                         apiType: "ollama",
                         model: "llama3.2",
                         endpoint: "http://localhost:11434",
                         requiresAuth: false,
                         supportsTools: false,
-                        supportsVision: false
+                        supportsVision: false,
+                        webSearchMode: "auto",
+                        tools: {
+                            webSearch: false,
+                            systemInfo: false,
+                            systemControl: false,
+                            shellSettings: false
+                        }
                     }
                 }
             },
@@ -854,10 +912,31 @@ Singleton {
         if (result.sounds && data.sounds && data.sounds.lockUnlock !== undefined && data.sounds.unlock === undefined)
             result.sounds = Object.assign({}, result.sounds, { unlock: data.sounds.lockUnlock });
 
-        if (result.aiAssistant)
+        if (result.aiAssistant) {
+            const rawProviders = (data.aiAssistant && data.aiAssistant.providers && typeof data.aiAssistant.providers === "object")
+                ? data.aiAssistant.providers
+                : defs.aiAssistant.providers;
+            const normProviders = {};
+            for (const k in rawProviders) {
+                const p = rawProviders[k];
+                if (!p || typeof p !== "object")
+                    continue;
+                const defP = defs.aiAssistant.providers[k];
+                const defTools = defP ? defP.tools : {
+                    webSearch: p.apiType === "gemini" || p.supportsTools === true,
+                    systemInfo: p.supportsTools === true,
+                    systemControl: false,
+                    shellSettings: false
+                };
+                normProviders[k] = Object.assign({}, p, {
+                    webSearchMode: p.webSearchMode || (defP ? defP.webSearchMode : "auto"),
+                    tools: Object.assign({}, defTools, (p.tools && typeof p.tools === "object") ? p.tools : {})
+                });
+            }
             result.aiAssistant = Object.assign({}, result.aiAssistant, {
-                providers: (data.aiAssistant && data.aiAssistant.providers) ? data.aiAssistant.providers : defs.aiAssistant.providers
+                providers: normProviders
             });
+        }
 
         return result;
     }

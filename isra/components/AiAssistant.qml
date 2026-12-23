@@ -84,19 +84,6 @@ Item {
                 return template.replace("%1", name);
             }
 
-            readonly property string modelName: Config.aiAssistant.provider
-
-            readonly property var _shapeNames: ["circle", "square", "slanted", "arch", "fan", "arrow", "semiCircle", "oval", "pill", "triangle", "diamond", "clamShell", "pentagon", "gem", "sunny", "verySunny", "cookie4", "cookie6", "cookie7", "cookie9", "cookie12", "ghostish", "clover4", "clover8", "burst", "softBurst", "boom", "softBoom", "flower", "puffy", "puffyDiamond", "pixelCircle", "pixelTriangle", "bun", "heart"]
-
-            function _hashString(s) {
-                let h = 0;
-                for (let i = 0; i < s.length; i++)
-                    h = (h * 31 + s.charCodeAt(i)) | 0;
-                return Math.abs(h);
-            }
-
-            readonly property string modelShapeName: _shapeNames[_hashString(modelName) % _shapeNames.length]
-
             Component.onCompleted: {
                 greetingIndex = Math.floor(Math.random() * greetingKeys.length);
                 const name = CompositorService.focusedMonitor?.name;
@@ -384,15 +371,13 @@ Item {
                         spacing: 22
 
                         Repeater {
-                            model: AiAssistantService.history.length
+                            model: AiAssistantService.visibleHistory.length
                             delegate: ChatMessageRow {
                                 required property int index
                                 width: chatColumn.width
-                                entry: AiAssistantService.history[index]
+                                entry: AiAssistantService.visibleHistory[index]
                                 username: sessionRoot.username
-                                modelDisplayName: sessionRoot.modelName
-                                modelShapeName: sessionRoot.modelShapeName
-                                canRegenerate: index === AiAssistantService.history.length - 1 && entry.role === "model" && !AiAssistantService.isStreaming
+                                canRegenerate: index === AiAssistantService.visibleHistory.length - 1 && entry.role === "model" && !AiAssistantService.isStreaming
                                 onBubbleShown: item => sessionRoot.registerBubble(item)
                                 onBubbleHidden: item => sessionRoot.unregisterBubble(item)
                             }
@@ -400,27 +385,25 @@ Item {
 
                         ChatMessageRow {
                             width: chatColumn.width
-                            visible: AiAssistantService.isStreaming && !AiAssistantService.awaitingFirstToken && AiAssistantService.streamedAnswer !== ""
-                            entry: ({
+                            visible: AiAssistantService.isStreaming && ((!AiAssistantService.awaitingFirstToken && AiAssistantService.streamedAnswer !== "") || AiAssistantService.activeToolSteps.length > 0)
+                            entry: Object.assign({}, AiAssistantService.turnIdentity, {
                                     role: "model",
-                                    text: AiAssistantService.displayedAnswer
+                                    text: AiAssistantService.awaitingFirstToken ? "" : AiAssistantService.displayedAnswer,
+                                    toolSteps: AiAssistantService.activeToolSteps,
+                                    citations: AiAssistantService.activeCitations
                                 })
                             username: sessionRoot.username
-                            modelDisplayName: sessionRoot.modelName
-                            modelShapeName: sessionRoot.modelShapeName
                         }
 
                         ChatMessageRow {
                             width: chatColumn.width
                             visible: AiAssistantService.hasError
-                            entry: ({
+                            entry: Object.assign({}, AiAssistantService.turnIdentity, {
                                     role: "model",
                                     text: AiAssistantService.errorText,
                                     isError: true
                                 })
                             username: sessionRoot.username
-                            modelDisplayName: sessionRoot.modelName
-                            modelShapeName: sessionRoot.modelShapeName
                         }
                     }
                 }

@@ -619,7 +619,7 @@ Item {
                         return Localization.t("voice.listening") + "  " + VoiceService.elapsed;
                     if (root.dictating)
                         return VoiceService.phase === "transcribing" ? Localization.t("voice.transcribing") : VoiceService.message;
-                    return Localization.t("aiAssistant.placeholder").arg(Config.aiAssistant.provider);
+                    return Localization.t("aiAssistant.placeholder").arg(Config.providerLabel());
                 }
                 color: Colors.md3.on_surface_variant
                 font: inputField.font
