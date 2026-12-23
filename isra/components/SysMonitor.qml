@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Shapes
-import QtQuick.Shapes.DesignHelpers
 import Quickshell
 import Quickshell.Widgets
 import qs.style
@@ -74,19 +73,43 @@ Item {
 
                 readonly property real _frac: Math.max(0, Math.min(1, pieCanvas.animatedValue / pieCanvas.scaleMax))
 
-                EllipseShape {
+                Rectangle {
                     anchors.fill: parent
-                    fillColor: Qt.alpha(pieCanvas.pieColor, 0.5)
-                    strokeWidth: -1
+                    radius: width / 2
+                    color: Qt.alpha(pieCanvas.pieColor, 0.5)
                 }
 
-                EllipseShape {
+                Shape {
                     anchors.fill: parent
                     visible: pieCanvas._frac > 0
-                    startAngle: 0
-                    sweepAngle: pieCanvas._frac * 360
-                    fillColor: pieCanvas.pieColor
-                    strokeWidth: -1
+                    preferredRendererType: Shape.CurveRenderer
+
+                    ShapePath {
+                        fillColor: pieCanvas.pieColor
+                        strokeColor: "transparent"
+                        joinStyle: ShapePath.MiterJoin
+
+                        startX: pieCanvas.width / 2
+                        startY: pieCanvas.height / 2
+
+                        PathLine {
+                            x: pieCanvas.width / 2
+                            y: 0
+                        }
+                        PathAngleArc {
+                            centerX: pieCanvas.width / 2
+                            centerY: pieCanvas.height / 2
+                            radiusX: pieCanvas.width / 2
+                            radiusY: pieCanvas.height / 2
+                            startAngle: -90
+                            sweepAngle: pieCanvas._frac * 360
+                            moveToStart: false
+                        }
+                        PathLine {
+                            x: pieCanvas.width / 2
+                            y: pieCanvas.height / 2
+                        }
+                    }
                 }
             }
 

@@ -357,31 +357,67 @@ Singleton {
             try {
                 let raw = gpuProc._chunks.join("").trim();
                 if (raw && raw !== "") {
-                    raw = raw.replace(/"\s+"([^"]+)":/g, '", "$1":');
-                    const parsed = JSON.parse(raw);
-                    if (Array.isArray(parsed) && parsed.length > 0) {
+                    let parsed;
+                    try {
+                        parsed = JSON.parse(raw);
+                    } catch (_) {
+                        parsed = JSON.parse(raw.replace(/"\s+"([^"]+)":/g, '", "$1":'));
+                    }
+
+                    const isV1 = !Array.isArray(parsed) && parsed && Array.isArray(parsed.devices);
+                    const devices = Array.isArray(parsed) ? parsed : (isV1 ? parsed.devices : []);
+
+                    if (devices.length > 0) {
                         let cpuDev = null;
                         let gpuDev = null;
 
-                        for (let i = 0; i < parsed.length; i++) {
-                            let dev = parsed[i];
-                            let name = dev.device_name || "";
-                            let lowName = name.toLowerCase();
-                            
-                            if (lowName.includes("processor") || lowName.includes("cpu") || lowName.includes("ryzen") || lowName.includes("intel")) {
-                                cpuDev = dev;
+                        for (let i = 0; i < devices.length; i++) {
+                            let dev = devices[i];
+                            if (typeof dev.integrated_graphics === "boolean") {
+                                if (dev.integrated_graphics) {
+                                    cpuDev = dev;
+                                } else {
+                                    gpuDev = dev;
+                                }
                             } else {
-                                gpuDev = dev;
+                                let name = dev.device_name || "";
+                                let lowName = name.toLowerCase();
+                                if (lowName.includes("processor") || lowName.includes("cpu") || lowName.includes("ryzen") || lowName.includes("intel")) {
+                                    cpuDev = dev;
+                                } else {
+                                    gpuDev = dev;
+                                }
                             }
                         }
 
-                        if (!gpuDev && parsed.length > 0) {
-                            gpuDev = parsed[0];
+                        if (!gpuDev) {
+                            gpuDev = devices[0];
                         }
 
+                        const parseTemp = val => {
+                            if (val === null || val === undefined) return NaN;
+                            if (typeof val === "number") return isV1 ? (val - 273150) / 1000 : val;
+                            return parseInt(val, 10);
+                        };
+                        const parsePower = val => {
+                            if (val === null || val === undefined) return "—";
+                            if (typeof val === "number") return Math.round(val / 1000) + "W";
+                            const s = String(val).trim();
+                            return s || "—";
+                        };
+                        const parseClock = val => {
+                            if (val === null || val === undefined) return "—";
+                            if (typeof val === "number") {
+                                const mhz = isV1 ? Math.round(val / 1e6) : Math.round(val);
+                                return isNaN(mhz) ? "—" : mhz + " MHz";
+                            }
+                            const n = parseInt(val, 10);
+                            return isNaN(n) ? "—" : n + " MHz";
+                        };
+
                         if (gpuDev) {
-                            let usage = parseInt(gpuDev.gpu_util, 10);
-                            let temp = parseInt(gpuDev.temp, 10);
+                            let usage = typeof gpuDev.gpu_util === "number" ? gpuDev.gpu_util : parseInt(gpuDev.gpu_util, 10);
+                            let temp = parseTemp(gpuDev.temp);
                             let name = gpuDev.device_name;
 
                             if (name) {
@@ -390,15 +426,13 @@ Singleton {
 
                             if (!isNaN(usage)) root._stageGpuUsage = Math.max(0, Math.min(100, usage));
                             if (!isNaN(temp)) root._stageGpuTemp = temp;
-                            root._stageGpuPower = gpuDev.power_draw ? gpuDev.power_draw.trim() : "—";
-                            
-                            let gClk = gpuDev.gpu_clock;
-                            root._stageGpuFreq = (gClk && !isNaN(parseInt(gClk, 10))) ? parseInt(gClk, 10) + " MHz" : "—";
+                            root._stageGpuPower = parsePower(gpuDev.power_draw);
+                            root._stageGpuFreq = parseClock(gpuDev.gpu_clock);
                         }
 
                         if (cpuDev) {
-                            root._stageCpuPower = cpuDev.power_draw ? cpuDev.power_draw.trim() : "—";
-                            let cpuTempFromNvtop = parseInt(cpuDev.temp, 10);
+                            root._stageCpuPower = parsePower(cpuDev.power_draw);
+                            let cpuTempFromNvtop = parseTemp(cpuDev.temp);
                             if (!isNaN(cpuTempFromNvtop) && root._stageCpuTemp === -1) {
                                 root._stageCpuTemp = cpuTempFromNvtop;
                             }
