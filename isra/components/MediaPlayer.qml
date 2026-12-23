@@ -129,7 +129,7 @@ ClippingRectangle {
             MprisProgress {
                 id: pillProgress
                 player: MediaPlayerState.displayPlayer
-                active: root.visible
+                active: root.visible && pillCover.showRing
             }
 
             Connections {
@@ -150,6 +150,7 @@ ClippingRectangle {
 
             ProgressRing {
                 anchors.fill: parent
+                visible: pillCover.ringStrokeWidth > 0.05
                 progress: pillProgress.progress
                 strokeWidth: pillCover.ringStrokeWidth
             }

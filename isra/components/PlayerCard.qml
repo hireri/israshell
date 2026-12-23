@@ -649,15 +649,20 @@ CAVAEOF`]
                     height: 12
                     sourceComponent: WavyBar {
                         fillWidth: barLeft.width
-                        playing: root.player?.playbackState === MprisPlaybackState.Playing
+                        playing: root.visible && root.opacity > 0 && root.player?.playbackState === MprisPlaybackState.Playing
                         color: root.colBarFill
+                        Behavior on color {
+                            ColorAnimation {
+                                duration: 400
+                            }
+                        }
                     }
                 }
 
                 Rectangle {
                     id: thumbRect
                     anchors.verticalCenter: parent.verticalCenter
-                    x: barLeft.width + scrubber.thumbGap - (Config.bar.playerWavy ? 1 : 0)
+                    x: barLeft.width + scrubber.thumbGap - (Config.bar.playerWavy ? Math.min(1, barLeft.width, Math.max(0, scrubber.width - scrubber.thumbW - barLeft.width)) : 0)
                     width: scrubber.thumbW
                     height: scrubber.scrubHover ? 16 : 14
                     radius: Config.bar.playerWavy ? width / 2 : 1
