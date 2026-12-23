@@ -34,13 +34,34 @@ FloatingWindow {
     }
     property int prevWidth: width
 
-    function open(pageKey) {
+    property bool _immediateReplace: false
+
+    function open(pageKey, immediate) {
         if (SettingsPages.pageDef(pageKey) === null) {
             console.warn("[SettingsWindow] unknown page:", pageKey);
             return;
         }
         searchField.clear();
-        currentPage = pageKey;
+        if (immediate) {
+            _immediateReplace = true;
+            try {
+                if (currentPage === pageKey) {
+                    const inst = SettingsRegistry.pageInstance(pageKey);
+                    pageStack.replace(inst, StackView.Immediate);
+                    if (inst) {
+                        inst.opacity = 1;
+                        inst.y = 0;
+                    }
+                    pageStack.previousPage = SettingsPages.pageIndex(pageKey);
+                } else {
+                    currentPage = pageKey;
+                }
+            } finally {
+                _immediateReplace = false;
+            }
+        } else {
+            currentPage = pageKey;
+        }
     }
 
     onVisibleChanged: {
@@ -266,7 +287,16 @@ FloatingWindow {
                             pageStack.previousPage = nextIdx;
 
                             searchField.clear();
-                            pageStack.replace(SettingsRegistry.pageInstance(root.currentPage));
+                            const inst = SettingsRegistry.pageInstance(root.currentPage);
+                            if (root._immediateReplace) {
+                                pageStack.replace(inst, StackView.Immediate);
+                                if (inst) {
+                                    inst.opacity = 1;
+                                    inst.y = 0;
+                                }
+                            } else {
+                                pageStack.replace(inst);
+                            }
                         }
                     }
                 }

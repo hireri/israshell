@@ -33,7 +33,9 @@ SettingRow {
         const v = parseFloat(s);
         if (!isNaN(v)) {
             const clamped = Math.max(root.from, Math.min(root.to, v));
-            root.value = clamped;
+            // Never assign root.value here: that would destroy the owner's
+            // `value: Config.…` binding and leave this row frozen on a stale
+            // number. Just emit and let the owner feed the new value back.
             root.moved(clamped);
         }
         valueField.text = root._format(root.value);

@@ -111,7 +111,7 @@ Singleton {
             titleKey: "settingsWindow.ai_assistant",
             sublabelKey: "settingsWindow.provider_prompt_behavior",
             icon: "automation",
-            iconTransition: "none",
+            iconTransition: "wipe-right",
             group: 3,
             source: "AiAssistantPage.qml"
         },
@@ -121,7 +121,7 @@ Singleton {
             titleKey: "settingsWindow.calendar",
             sublabelKey: "settingsWindow.calendar_sources_sync",
             icon: "calendar-month",
-            iconTransition: "none",
+            iconTransition: "wipe-down",
             group: 3,
             source: "CalendarPage.qml"
         },
@@ -141,7 +141,7 @@ Singleton {
             titleKey: "settingsWindow.locale",
             sublabelKey: "settingsWindow.time_date_units",
             icon: "earth",
-            iconTransition: "none",
+            iconTransition: "circle",
             group: 3,
             source: "LocalePage.qml"
         },

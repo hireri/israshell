@@ -32,9 +32,11 @@ Item {
     IpcHandler {
         target: "settings"
         function open(page: string): void {
+            const wasOpen = root.settingsLoader.active && root.settingsLoader.item !== null && root.settingsLoader.item.visible;
             root.settingsLoader.active = true;
+            if (page && page !== "")
+                root.settingsLoader.item.open(page, !wasOpen);
             root.settingsLoader.item.visible = true;
-            root.settingsLoader.item.open(page);
         }
 
         function search(query: string): string {

@@ -25,7 +25,7 @@ Singleton {
         { key: "storage", titleKey: "systemApp.storage", icon: "folder", iconTransition: "wipe-right", group: 0, source: "StoragePage.qml" },
         { key: "system", titleKey: "systemApp.system", icon: "speed-3", iconTransition: "circle", group: 0, source: "SystemStatusPage.qml" },
         { key: "screentime", titleKey: "systemApp.screentime", icon: "analog-clock", iconTransition: "circle", group: 0, source: "ScreenTimePage.qml" },
-        { key: "settings", titleKey: "systemApp.settings", icon: "settings", iconTransition: "none", group: 1, source: "SettingsPage.qml" }
+        { key: "settings", titleKey: "systemApp.settings", icon: "settings", iconTransition: "circle", group: 1, source: "SettingsPage.qml" }
     ]
 
     readonly property var groupIds: [0, 1]
