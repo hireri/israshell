@@ -312,8 +312,8 @@ ShellRoot {
 
                 property bool shouldHide: LockscreenService.lockAnimating || LockscreenService.locked
 
-                readonly property real outlineAlpha: Config.bar.transparency === 2 ? 0 : Config.blurOpacity * (typeof Config.bar.outline === "number" ? Config.bar.outline : (Config.bar.outline === false ? 0 : 1))
-                readonly property color outlineColor: Qt.alpha(Colors.md3.outline_variant, outlineAlpha)
+                readonly property real outlineAlpha: Config.bar.transparency === 2 ? 0 : (typeof Config.bar.outline === "number" ? Config.bar.outline : (Config.bar.outline === false ? 0 : 1))
+                readonly property color outlineColor: Qt.alpha(Colors.md3.on_surface, 0.3 * outlineAlpha)
 
                 readonly property bool huggingCornersVisible: (screenScope.barMode === 0 || screenScope.barMode === 4) && Config.bar.transparency !== 2
 
@@ -714,13 +714,15 @@ ShellRoot {
                         readonly property real pillTop: barY + (visualContent.clip ? Math.max(0, barContainer.y) : barContainer.y)
                         readonly property real pillBottom: barY + (visualContent.clip ? Math.min(visualContent.height, barContainer.y + barContainer.height) : barContainer.y + barContainer.height)
 
+                        readonly property real concentricRadius: Math.max(12, barShape.cornerRadius - window.frameVis)
+
                         MeltFrame {
                             anchors.fill: parent
                             innerX1: barShape.farInset
                             innerX2: barShape.width - barShape.farInset
                             innerY1: barShape.farInset
                             innerY2: barShape.height - barShape.farInset
-                            innerRadius: barShape.cornerRadius * Math.min(1, window.frameVis / 6)
+                            innerRadius: barShape.concentricRadius * Math.min(1, window.frameVis / 6)
                             barLine: barShape.activeSide === 0 ? barShape.barY + visualContent.height : barShape.barY
                             barEdge: barShape.activeSide
                             panels: Object.values(window.meltMap)
@@ -729,7 +731,7 @@ ShellRoot {
                             frameColor: barShape.barColor
                             outlineColor: window.outlineColor
                             pillRect: Qt.vector4d(barShape.pillX, barShape.pillTop, barShape.pillX + barContainer.width, barShape.pillBottom)
-                            pillFillet: barShape.cornerRadius * barShape.hug
+                            pillFillet: (window.frameVis > 0 ? barShape.concentricRadius : barShape.cornerRadius) * barShape.hug
                             pillR: Qt.vector4d(barContainer.topLeftRadius, barContainer.topRightRadius, barContainer.bottomRightRadius, barContainer.bottomLeftRadius)
                             pillTop: barContainer.topColor
                             pillBottom: barContainer.bottomColor

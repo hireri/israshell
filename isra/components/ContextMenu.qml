@@ -1,5 +1,4 @@
 import QtQuick
-import Quickshell.Widgets
 import qs.style
 import qs.icons
 import qs.services
@@ -24,6 +23,10 @@ Item {
     readonly property real sepH: 11
     readonly property real pad: 4
     readonly property real padBottom: 4
+    property real insetTop: 8
+    property real insetBottom: 8
+    property real insetLeft: 8
+    property real insetRight: 8
 
     anchors.fill: parent
     visible: false
@@ -114,8 +117,8 @@ Item {
         root._shownEntries = root.entries;
         root.cardW = newCardW !== undefined ? newCardW : root._measuredW(root._shownEntries);
         root._targetH = root._measuredH(root._shownEntries);
-        root.cardX = Math.max(8, Math.min(x, root.width - root.cardW - 8));
-        root.cardY = Math.max(8, Math.min(y, root.height - root._targetH - 8));
+        root.cardX = Math.round(Math.max(root.insetLeft, Math.min(x, root.width - root.cardW - root.insetRight)));
+        root.cardY = Math.round(Math.max(root.insetTop, Math.min(y, root.height - root._targetH - root.insetBottom)));
         root._originRight = root.cardX < x - 0.5;
         root._originBottom = root.cardY < y - 0.5;
         card.height = root._targetH;
@@ -194,13 +197,14 @@ Item {
         restoreMode: Binding.RestoreNone
     }
 
-    ClippingRectangle {
+    Rectangle {
         id: card
         property bool _wiping: false
 
         x: root.cardX
         y: root.cardY
         width: root.activeW
+        clip: true
 
         Behavior on height {
             enabled: !card._wiping
@@ -217,17 +221,11 @@ Item {
             }
         }
 
-        color: root.melt || root.blurActive ? "transparent" : Qt.alpha(Colors.md3.surface_container, root.opaque ? 1 : Config.blurOpacity)
+        color: root.melt ? "transparent" : Qt.alpha(Colors.md3.surface_container, root.opaque ? 1 : Config.blurOpacity)
         radius: root.melt ? (root.meltWin.meltRadius ?? 18) : root.cardR
         border.width: root.melt ? 0 : 1
         border.color: Qt.alpha(Colors.md3.on_surface, 0.3)
-        layer.enabled: true
-
-        Rectangle {
-            anchors.fill: parent
-            visible: root.blurActive && !root.melt
-            color: Qt.alpha(Colors.md3.surface_container, Config.blurOpacity)
-        }
+        layer.enabled: openAnim.running || closeAnim.running
 
         transformOrigin: {
             if (root.anchorOrigin >= 0)

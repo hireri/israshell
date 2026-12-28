@@ -109,8 +109,8 @@ void main() {
     float rest = min(frame, min(min(s0, s1), min(min(s2, s3), min(s4, s5))));
     float t = clamp((p.y - pillRect.y) / max(pillRect.w - pillRect.y, 1.0), 0.0, 1.0);
     vec4 c = pill <= rest ? mix(pillTop, pillBottom, t) : frameColor;
-    vec4 fill = vec4(c.rgb * c.a, c.a) * clamp(0.5 - d, 0.0, 1.0);
+    vec4 fill = c * clamp(0.5 - d, 0.0, 1.0);
     float edge = clamp(1.0 - abs(d + 0.5), 0.0, 1.0);
-    vec4 outline = vec4(outlineColor.rgb * outlineColor.a, outlineColor.a) * edge;
+    vec4 outline = outlineColor * edge;
     fragColor = (outline + fill * (1.0 - outline.a)) * qt_Opacity;
 }

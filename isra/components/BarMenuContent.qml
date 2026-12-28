@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
-import Quickshell.Widgets
 import qs.style
 import qs.icons
 import qs.services
@@ -95,7 +94,7 @@ Item {
     property bool _ready: false
     Component.onCompleted: Qt.callLater(() => root._ready = true)
 
-    ClippingRectangle {
+    Rectangle {
         id: card
 
         x: root.controller?.cardX ?? 0

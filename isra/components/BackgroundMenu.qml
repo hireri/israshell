@@ -9,6 +9,13 @@ ContextMenu {
 
     property var widgetDrawer: null
 
+    readonly property real _barH: Config.bar.mode === 2 ? 56 : 44
+    readonly property real _frame: Config.bar.mode === 4 && Config.bar.transparency !== 2 ? Config.bar.frameThickness : 0
+    insetTop: 8 + (Config.bar.position === 0 ? _barH : _frame)
+    insetBottom: 8 + (Config.bar.position === 1 ? _barH : _frame)
+    insetLeft: 8 + _frame
+    insetRight: 8 + _frame
+
     entries: EditModeService.active ? [
         {
             text: Localization.t("backgroundMenu.add_widget"),

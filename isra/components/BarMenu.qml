@@ -16,7 +16,7 @@ Item {
     function open(globalClickPos) {
         const sx = root.panelWindow.screen?.x ?? 0;
         const sw = root.panelWindow.screen?.width ?? 1920;
-        cardX = Math.max(8, Math.min(globalClickPos.x - sx - root.cardW / 2, sw - root.cardW - 8));
+        cardX = Math.round(Math.max(8, Math.min(globalClickPos.x - sx - root.cardW / 2, sw - root.cardW - 8)));
 
         isOpen = true;
         PanelService.opened(root, root.panelWindow.screen);
