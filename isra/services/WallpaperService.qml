@@ -85,6 +85,8 @@ Singleton {
         }
     }
 
+    onAwwwActiveChanged: root._handleAwwwDaemonState()
+
     Component.onCompleted: {
         root._handleAwwwDaemonState();
         root.rescanSaved();
@@ -95,8 +97,14 @@ Singleton {
         savedScanProc.running = true;
     }
 
+    function isVideoPath(path) {
+        return !!path && /\.(mp4|mkv|webm|mov|avi|m4v)$/i.test(path);
+    }
+
+    readonly property bool awwwActive: Config.awwwMode === "on" || (Config.awwwMode === "auto" && !root.wallIsVideo)
+
     function _handleAwwwDaemonState() {
-        if (Config.useAwww) {
+        if (root.awwwActive) {
             awwwStartProc.running = false;
             awwwStartProc.running = true;
         } else {
@@ -793,7 +801,8 @@ Singleton {
                 applyProc.scheme,
                 String(applyProc.sourceColorIndex)
             ];
-            if (Config.useAwww) {
+            const useAwwwForTarget = Config.awwwMode === "on" || (Config.awwwMode === "auto" && !root.isVideoPath(applyProc.wallPath));
+            if (useAwwwForTarget) {
                 cmd.push("--awww");
                 cmd.push("--transition", Config.background.transitionType);
                 cmd.push("--duration", String(Config.background.transitionDuration));
@@ -893,7 +902,7 @@ Singleton {
         command: ["bash", "-c", "pgrep -x awww-daemon &>/dev/null || { awww-daemon &>/dev/null & disown; sleep 0.5; }"]
         running: false
         onExited: (code, _) => {
-            if (code === 0 && Config.useAwww) {
+            if (code === 0 && root.awwwActive) {
                 if (root.currentWall) {
                     root.applyTheme(true);
                 } else {

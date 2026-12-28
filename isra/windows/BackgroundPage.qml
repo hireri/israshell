@@ -91,12 +91,17 @@ PageBase {
         label: Localization.t("backgroundPage.wallpaper")
         Layout.fillWidth: true
 
-        SettingSwitch {
+        SettingChips {
             label: Localization.t("backgroundPage.use_awww")
             sublabel: Localization.t("backgroundPage.delegate_wallpaper_to_awww_instead")
             tooltip: Localization.t("backgroundPage.tooltip_awww_requirements")
-            checked: Config.useAwww
-            onToggled: v => Config.update({ useAwww: v })
+            options: [
+                { label: Localization.t("backgroundPage.awww_off"), value: "off" },
+                { label: Localization.t("backgroundPage.awww_auto"), value: "auto" },
+                { label: Localization.t("backgroundPage.awww_on"), value: "on" }
+            ]
+            currentValue: Config.awwwMode
+            onSelected: v => Config.update({ useAwww: v })
         }
 
         SettingSelect {

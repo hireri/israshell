@@ -7,6 +7,7 @@ QtObject {
 
     property var player: null
     property bool active: true
+    property int interval: 1000
 
     property real progress: 0
 
@@ -27,7 +28,7 @@ QtObject {
         const target = Math.max(0, Math.min(1, p.position / p.length));
         if (target < root.progress - 0.05)
             root.resetTo(target);
-        else
+        else if (target === 0 || target === 1 || Math.abs(target - root.progress) >= 0.008)
             root.progress = target;
     }
 
@@ -58,7 +59,7 @@ QtObject {
     }
 
     readonly property Timer _tick: Timer {
-        interval: 16
+        interval: root.interval
         repeat: true
         running: root.active && !!root.player && root.player.playbackState === MprisPlaybackState.Playing && !resetAnim.running
         onTriggered: {

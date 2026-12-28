@@ -88,12 +88,12 @@ void main() {
     bool pillValid = pillRect.z > pillRect.x && pillRect.w > pillRect.y;
     float pill = pillValid ? sdRoundRect(p, pillRect, pillR) : FAR;
 
-    float s0 = sdRoundRect(p, p0, fillRadii(p0, q0));
-    float s1 = sdRoundRect(p, p1, fillRadii(p1, q1));
-    float s2 = sdRoundRect(p, p2, fillRadii(p2, q2));
-    float s3 = sdRoundRect(p, p3, fillRadii(p3, q3));
-    float s4 = sdRoundRect(p, p4, fillRadii(p4, q4));
-    float s5 = sdRoundRect(p, p5, fillRadii(p5, q5));
+    float s0 = (p0.z > p0.x && p0.w > p0.y) ? sdRoundRect(p, p0, fillRadii(p0, q0)) : FAR;
+    float s1 = (p1.z > p1.x && p1.w > p1.y) ? sdRoundRect(p, p1, fillRadii(p1, q1)) : FAR;
+    float s2 = (p2.z > p2.x && p2.w > p2.y) ? sdRoundRect(p, p2, fillRadii(p2, q2)) : FAR;
+    float s3 = (p3.z > p3.x && p3.w > p3.y) ? sdRoundRect(p, p3, fillRadii(p3, q3)) : FAR;
+    float s4 = (p4.z > p4.x && p4.w > p4.y) ? sdRoundRect(p, p4, fillRadii(p4, q4)) : FAR;
+    float s5 = (p5.z > p5.x && p5.w > p5.y) ? sdRoundRect(p, p5, fillRadii(p5, q5)) : FAR;
 
     float pillWalls = pillValid ? touchedWalls(p, pillRect) : FAR;
     float pillJoin = (pillWalls < FAR && pillFillet > 0.0)

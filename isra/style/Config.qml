@@ -354,7 +354,14 @@ Singleton {
             instantCapture: true,
             toplevelWindowModeOnly: false
         })
-    property bool useAwww: false
+    property var useAwww: "auto"
+    readonly property string awwwMode: {
+        if (useAwww === true || useAwww === "on")
+            return "on";
+        if (useAwww === false || useAwww === "off")
+            return "off";
+        return "auto";
+    }
     property var clock: ClockOptions.defaults()
     property var gameOverlay: ({
             open: ["crosshair", "resources", "volumeMixer", "recorder"],
@@ -727,7 +734,7 @@ Singleton {
                 showClock: true,
                 monochrome: false
             },
-            useAwww: false,
+            useAwww: "auto",
             clockPositions: {},
             desktopWidgets: [],
             weather: {

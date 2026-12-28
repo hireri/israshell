@@ -17,10 +17,12 @@ ClockFace {
     readonly property bool rimShown:    (root.cfg.showDate ?? false) && root.dateStyle === "rim"
 
     readonly property real rimRadius:    root.analogSize / 2 - root.ringAmplitude - root.dateSize * 0.75
-    readonly property real secondsDeg: root.currentTime.getSeconds() * 6 + root.currentTime.getMilliseconds() * 0.006
+    readonly property real secondsDeg: root.currentTime.getSeconds() * 6
     readonly property real rimCenterDeg: (root.cfg.showSeconds ?? false) ? (root.secondsDeg + 180) % 360 : 300
-    readonly property string rimText: root.currentTime.toLocaleDateString(root.qtLocale, "ddd d")
+    readonly property string rimText: root.rimShown ? root.currentTime.toLocaleDateString(root.qtLocale, "ddd d") : ""
     readonly property var  rimLayout: {
+        if (!root.rimShown)
+            return { chars: [], span: 0 };
         rimFm.ascent;
         const chars = root.rimText.split("");
         const adv = chars.map(c => rimFm.advanceWidth(c));
@@ -268,8 +270,7 @@ ClockFace {
             anchors.centerIn: parent
             width: parent.width
             height: parent.height
-            rotation: root.currentTime.getSeconds() * 6
-                      + root.currentTime.getMilliseconds() * 0.006
+            rotation: root.secondsDeg
             z: 5
 
             ClockHand {

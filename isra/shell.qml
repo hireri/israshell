@@ -4,6 +4,7 @@
 //@ pragma Env QT_QUICK_CONTROLS_STYLE=Basic
 //@ pragma DefaultEnv QT_LOGGING_RULES = quickshell.dbus.properties=false
 //@ pragma Env QT_QUICK_FLICKABLE_WHEEL_DECELERATION=7500
+//@ pragma Env mesa_glthread=false
 
 import Quickshell
 import Quickshell.Io
@@ -206,17 +207,40 @@ ShellRoot {
                 return Config.bar.mode;
             }
 
-            WallpaperLayer {
-                modelData: screenScope.modelData
+            readonly property bool separateWallpaperLayer: Config.desktopWidgetsBlurActive && !WallpaperService.awwwActive
+            readonly property bool needsBackgroundWindow: !WallpaperService.awwwActive
+                || Config.desktopClock
+                || DesktopWidgetService.entryModel.count > 0
+                || EditModeService.active
+                || EditModeService.settingsOpen
+                || Config.neko.enabled
+                || Config.activateLinux
+                || LockscreenService.locked
+                || LockscreenService.lockVisualActive
+                || (BedtimeService.active && (Config.bedtime.dimWallpaper ?? false))
+                || Config.bar.transparency === 2
+
+            Loader {
+                active: screenScope.separateWallpaperLayer
+                sourceComponent: WallpaperLayer {
+                    modelData: screenScope.modelData
+                }
             }
 
-            Background {
+            Loader {
                 id: wallpaperBackgroundItem
-                modelData: screenScope.modelData
+                active: screenScope.needsBackgroundWindow
+                sourceComponent: Background {
+                    modelData: screenScope.modelData
+                    embedWallpaper: !screenScope.separateWallpaperLayer
+                }
             }
 
-            CavaWindow {
-                modelData: screenScope.modelData
+            Loader {
+                active: Config.cava.enabled
+                sourceComponent: CavaWindow {
+                    modelData: screenScope.modelData
+                }
             }
 
             WallpaperPicker {
@@ -751,7 +775,7 @@ ShellRoot {
 
                     Timer {
                         interval: 4000
-                        running: true
+                        running: screenScope.modelData === Quickshell.screens[0]
                         onTriggered: {
                             if (!window._hasMountedType("launcher"))
                                 mountedPanelTypes.append({ type: "launcher" });

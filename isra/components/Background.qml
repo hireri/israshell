@@ -1,8 +1,6 @@
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Window
-import QtMultimedia
-import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
 import qs.services
@@ -11,6 +9,7 @@ import qs.style
 PanelWindow {
     id: root
     required property var modelData
+    property bool embedWallpaper: false
     screen: modelData
     exclusionMode: ExclusionMode.Ignore
 
@@ -96,6 +95,16 @@ PanelWindow {
                 radius: widgetContextMenu.cardR
             }
         ]
+    }
+
+    Loader {
+        id: embeddedWallpaperLoader
+        anchors.fill: parent
+        z: 0
+        active: root.embedWallpaper
+        sourceComponent: WallpaperSurface {
+            screen: root.modelData
+        }
     }
 
     MouseArea {

@@ -204,13 +204,22 @@ ClippingRectangle {
             clip: true
             anchors.verticalCenter: parent.verticalCenter
 
-            readonly property bool shouldScroll: marqueeText.implicitWidth > implicitWidth
+            readonly property bool shouldScroll: visible && implicitWidth > 0 && marqueeText.implicitWidth > implicitWidth
             property real scrollPos: 0
 
             layer.enabled: shouldScroll
             layer.effect: EdgeFade {
                 fadeL: 14
                 fadeR: 14
+            }
+
+            onShouldScrollChanged: {
+                if (shouldScroll)
+                    marqueeAnim.restart();
+                else {
+                    marqueeAnim.stop();
+                    scrollPos = 0;
+                }
             }
 
             Component.onCompleted: {

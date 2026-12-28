@@ -107,11 +107,11 @@ Item {
                         anchors.fill: parent
                         implicitSize: Qt.size(64, 64)
                         visible: !Config.tintIcons
-                        layer.enabled: Config.tintIcons
+                        layer.enabled: Config.tintIcons && !cell.blacklisted
                     }
 
                     Loader {
-                        active: Config.tintIcons
+                        active: Config.tintIcons && !cell.blacklisted
                         anchors.fill: img
                         sourceComponent: MultiEffect {
                             source: img

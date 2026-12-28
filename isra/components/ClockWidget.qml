@@ -86,19 +86,30 @@ Item {
         }
     }
 
+    readonly property bool _monitorFullscreen: CompositorService.monitorFor(root.modelData)?.activeWorkspaceHasFullscreen ?? false
+    on_MonitorFullscreenChanged: {
+        if (!_monitorFullscreen && clockRoot.isClockEnabled)
+            root._currentTime = new Date();
+    }
+
     Timer {
-        interval: clockRoot._layoutMode === 3 ? 50 : 500
-        running: clockRoot.isClockEnabled
+        interval: 500
+        running: clockRoot.isClockEnabled && (!root._monitorFullscreen || clockRoot.isLockedPosition)
         triggeredOnStart: true
         repeat: true
         onTriggered: {
             const now = new Date();
             if (clockRoot._layoutMode === 3) {
-                root._currentTime = now;
-            } else if (clockRoot._layoutMode === 1) {
+                if (clockRoot._showSeconds) {
+                    if (now.getSeconds() !== root._currentTime.getSeconds())
+                        root._currentTime = now;
+                } else if (now.getMinutes() !== root._currentTime.getMinutes()) {
+                    root._currentTime = now;
+                }
+            } else if (clockRoot._layoutMode === 1 || !clockRoot._showSeconds) {
                 if (now.getMinutes() !== root._currentTime.getMinutes())
                     root._currentTime = now;
-            } else {
+            } else if (now.getSeconds() !== root._currentTime.getSeconds()) {
                 root._currentTime = now;
             }
         }
@@ -240,7 +251,7 @@ Item {
             }
         }
 
-        layer.enabled: isClockEnabled
+        layer.enabled: isClockEnabled && (Config.clock.showShadow ?? true)
         layer.effect: MultiEffect {
             shadowEnabled: Config.clock.showShadow ?? true
             shadowBlur: ((Config.clock.shadowBlur ?? 16) / 32)

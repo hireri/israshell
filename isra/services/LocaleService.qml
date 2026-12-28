@@ -133,12 +133,15 @@ Singleton {
         }
     }
 
+    property string _lastClockMinuteKey: ""
+    property int _lastClockSec: -1
+
     property var _clockTimer: Timer {
-        interval: 500
+        interval: Config.showSeconds ? 500 : 1000
         running: true
         repeat: true
         triggeredOnStart: true
-        onTriggered: root._updateClock()
+        onTriggered: root._updateClock(false)
     }
 
     function _resolveCityCoords(cityName, callback) {
@@ -231,16 +234,31 @@ Singleton {
         return when.toLocaleDateString(root._qtLocale, "dddd");
     }
 
-    function _updateClock() {
+    function _updateClock(force = true) {
         const now = new Date();
-        const fmt12 = Config.hourFormat !== 0;
+        const s = now.getSeconds();
+        if (!force && s === root._lastClockSec)
+            return;
+        root._lastClockSec = s;
+
+        _liveSecs = String(s).padStart(2, '0');
+
         const h = now.getHours();
         const m = now.getMinutes();
-        const s = now.getSeconds();
+        const minKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}-${h}-${m}`;
+        if (!force && minKey === root._lastClockMinuteKey) {
+            if (Config.showSeconds) {
+                const barTimeFmt = Config.timeFormat !== "" ? Config.timeFormat : root._dynamicTimeFormat();
+                _barTimeText = now.toLocaleString(root._qtLocale, barTimeFmt);
+            }
+            return;
+        }
+        root._lastClockMinuteKey = minKey;
+
+        const fmt12 = Config.hourFormat !== 0;
         const hDisp = fmt12 ? (h % 12 || 12) : h;
 
         _liveTime = String(hDisp).padStart(2, '0') + ":" + String(m).padStart(2, '0');
-        _liveSecs = String(s).padStart(2, '0');
         const isPm = h >= 12;
         const amPmWord = isPm ? Localization.t("clock.pm") : Localization.t("clock.am");
         _liveAmPm = Config.hourFormat === 0 ? "" : (" " + (Config.hourFormat === 2 ? amPmWord : amPmWord.toLowerCase()));
