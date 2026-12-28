@@ -202,7 +202,7 @@ Item {
                     implicitWidth: actionsRow.implicitWidth + 4
                     implicitHeight: 36
                     radius: height / 2
-                    color: Qt.alpha(Colors.md3.surface_container_high, Config.blurOpacity)
+                    color: Config.dim(Colors.md3.surface_container_high)
 
                     Row {
                         id: actionsRow
@@ -266,7 +266,7 @@ Item {
                     width: 36
                     height: 36
                     radius: height / 2
-                    color: backMouse.containsMouse ? Qt.alpha(Colors.md3.surface_container_highest, Config.blurOpacity) : Qt.alpha(Colors.md3.surface_container_high, Config.blurOpacity)
+                    color: Config.dim(backMouse.containsMouse ? Colors.md3.surface_container_highest : Colors.md3.surface_container_high)
 
                     Behavior on color {
                         ColorAnimation { duration: 150 }
@@ -347,7 +347,7 @@ Item {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: qsCol.implicitHeight + 28
-                color: Qt.alpha(Colors.md3.surface_container, Config.blurOpacity)
+                color: Config.dim(Colors.md3.surface_container)
                 radius: 24
 
                 ColumnLayout {
@@ -410,7 +410,7 @@ Item {
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 44
-                    color: Qt.alpha(Colors.md3.surface_container, Config.blurOpacity)
+                    color: Config.dim(Colors.md3.surface_container)
                     topRightRadius: 22
                     topLeftRadius: 22
 
@@ -440,7 +440,7 @@ Item {
                             topLeftRadius: 18
                             color: root.showHistory
                                 ? (historyMouse.containsMouse ? Qt.lighter(Colors.md3.primary, 1.1) : Colors.md3.primary)
-                                : (historyMouse.containsMouse ? Qt.alpha(Colors.md3.surface_container_highest, Config.blurOpacity) : Qt.alpha(Colors.md3.surface_container_high, Config.blurOpacity))
+                                : Config.dim(historyMouse.containsMouse ? Colors.md3.surface_container_highest : Colors.md3.surface_container_high)
 
                             Behavior on color {
                                 ColorAnimation {
@@ -476,7 +476,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             radius: 10
-                            color: Qt.alpha(Colors.md3.surface_container_high, Config.blurOpacity)
+                            color: Config.dim(Colors.md3.surface_container_high)
                             readonly property int _count: root.showHistory ? NotificationService.visibleHistoryCount : NotificationService.qsGroupModel.count
 
                             Text {
@@ -531,7 +531,7 @@ Item {
                             Layout.fillHeight: true
                             radius: 10
                             topRightRadius: 18
-                            color: clearMouse.containsMouse ? Qt.alpha(Colors.md3.surface_container_highest, Config.blurOpacity) : Qt.alpha(Colors.md3.surface_container_high, Config.blurOpacity)
+                            color: Config.dim(clearMouse.containsMouse ? Colors.md3.surface_container_highest : Colors.md3.surface_container_high)
                             opacity: _count > 0 ? 1 : 0.3
 
                             Behavior on color {
@@ -578,7 +578,7 @@ Item {
                         radius: 10
                         topLeftRadius: 18
                         topRightRadius: 18
-                        color: Qt.alpha(Colors.md3.surface_container_high, Config.blurOpacity)
+                        color: Config.dim(Colors.md3.surface_container_high)
                         opacity: (root.controller?._showEdit ?? false) ? 1 : 0
                         visible: opacity > 0
 
@@ -609,7 +609,7 @@ Item {
                     radius: 24
                     topRightRadius: 0
                     topLeftRadius: 0
-                    color: Qt.alpha(Colors.md3.surface_container, Config.blurOpacity)
+                    color: Config.dim(Colors.md3.surface_container)
                     clip: true
 
                     Column {
@@ -783,7 +783,7 @@ Item {
         height: 32
         radius: width / 2
         color: aBtnMA.containsMouse
-            ? (aBtn.danger ? Colors.md3.error : Qt.alpha(Colors.md3.surface_container_highest, Config.blurOpacity))
+            ? (aBtn.danger ? Colors.md3.error : Config.dim(Colors.md3.surface_container_highest))
             : Qt.alpha(Colors.md3.surface_container_highest, 0)
 
         Behavior on color {
@@ -933,7 +933,7 @@ Item {
             bottomLeftRadius: 8
             topLeftRadius: 8
 
-            color: Qt.alpha(Colors.md3.surface_container_high, Config.blurOpacity)
+            color: Config.dim(Colors.md3.surface_container_high)
         }
 
         Text {

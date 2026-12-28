@@ -353,7 +353,7 @@ Item {
             width: 268
             height: card.implicitHeight - 32 - content.implicitHeight - 16
             radius: root.shape.large
-            color: Colors.md3.surface_container
+            color: Config.dim(Colors.md3.surface_container)
 
             WeatherHourScroll {
                 id: hourScroll

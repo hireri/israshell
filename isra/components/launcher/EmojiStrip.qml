@@ -22,7 +22,7 @@ Item {
         width: root._step * root.categories.length
         height: 40
         radius: 20
-        color: Colors.md3.surface_container_high
+        color: Config.dim(Colors.md3.surface_container_high)
 
         SlidingIndicator {
             index: root.categories.findIndex(c => c.id === root.active)

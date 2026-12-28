@@ -99,7 +99,7 @@ Item {
 
         color: (root._bgSource && root._bgSource.bgColor !== undefined)
             ? root._bgSource.bgColor
-            : Qt.alpha(Colors.md3.surface_container_high, Config.blurOpacity)
+            : Config.dim(Colors.md3.surface_container_high)
         radius: (root._bgSource && root._bgSource.bgRadius !== undefined)
             ? root._bgSource.bgRadius
             : 26

@@ -138,20 +138,27 @@ Singleton {
             currentDir = path;
     }
 
+    function _startApply(wallPath, wallChanged) {
+        const mode = root.isDark ? "dark" : "light";
+        const scheme = root.effectiveScheme();
+        const sourceColorIndex = root.currentSourceIndex;
+        applyProc.running = false;
+        root.applying = true;
+        applyProc.wallPath = wallPath;
+        applyProc.mode = mode;
+        applyProc.scheme = scheme;
+        applyProc.sourceColorIndex = sourceColorIndex;
+        applyProc.appliedKey = [root.currentWall, mode, scheme, sourceColorIndex].join("|");
+        applyProc.wallChanged = wallChanged;
+        applyProc.running = true;
+    }
+
     function selectWall(path) {
         if (applying)
             return;
-        applying = true;
         currentWall = path;
         currentWallPreview = "";
-        applyProc.wallPath = path;
-        applyProc.mode = isDark ? "dark" : "light";
-        applyProc.scheme = root.effectiveScheme();
-        applyProc.sourceColorIndex = Config.sourceColorIndex ?? 0;
-        applyProc.appliedKey = [path, applyProc.mode, applyProc.scheme, applyProc.sourceColorIndex].join("|");
-        applyProc.wallChanged = true;
-        applyProc.running = false;
-        applyProc.running = true;
+        _startApply(path, true);
         _runClockPosition();
     }
 
@@ -414,24 +421,14 @@ Singleton {
     function applyTheme(force) {
         if (applying || !currentWall)
             return;
-        const mode = isDark ? "dark" : "light";
-        const scheme = root.effectiveScheme();
-        const sourceColorIndex = Config.sourceColorIndex ?? 0;
-        const key = [currentWall, mode, scheme, sourceColorIndex].join("|");
+        const key = [currentWall, isDark ? "dark" : "light", root.effectiveScheme(), root.currentSourceIndex].join("|");
         if (!force && key === root._lastAppliedKey)
             return;
-        applying = true;
-        applyProc.wallPath = Quickshell.env("HOME") + "/.config/hypr/current_wall";
-        applyProc.mode = mode;
-        applyProc.scheme = scheme;
-        applyProc.sourceColorIndex = sourceColorIndex;
-        applyProc.appliedKey = key;
-        applyProc.running = false;
-        applyProc.running = true;
+        _startApply(Quickshell.env("HOME") + "/.config/hypr/current_wall", false);
     }
 
-    function applyPresetAppearance(wallPath, darkMode, colorScheme, sourceColorIndex) {
-        const configChanges = {};
+    function applyPresetAppearance(wallPath, darkMode, colorScheme, sourceColorIndex, configPatch) {
+        const configChanges = Object.assign({}, configPatch || {});
         let themeChanged = false;
 
         if (darkMode !== undefined && darkMode !== null) {
@@ -463,32 +460,25 @@ Singleton {
             configChanges.sourceColorIndex = nextIdx;
         }
 
-        if (Object.keys(configChanges).length > 0)
-            Config.update(configChanges);
+        if (Object.keys(configChanges).length > 0) {
+            root._suppressClockPosition = true;
+            try {
+                Config.update(configChanges);
+            } finally {
+                root._suppressClockPosition = false;
+            }
+        }
 
         const targetWall = wallPath ? String(wallPath) : "";
         if (targetWall && targetWall !== root.currentWall) {
-            applyProc.running = false;
-            root.applying = true;
             root.currentWall = targetWall;
             root.currentWallPreview = "";
-            applyProc.wallPath = targetWall;
-            applyProc.mode = root.isDark ? "dark" : "light";
-            applyProc.scheme = root.effectiveScheme();
-            applyProc.sourceColorIndex = root.currentSourceIndex;
-            applyProc.appliedKey = [targetWall, applyProc.mode, applyProc.scheme, applyProc.sourceColorIndex].join("|");
-            applyProc.wallChanged = true;
-            applyProc.running = true;
-            root._runClockPosition();
+            _startApply(targetWall, true);
         } else if (root.currentWall && themeChanged) {
-            applyProc.running = false;
             root.applying = false;
-            applyProc.wallChanged = false;
             root.applyTheme(true);
-            root._runClockPosition();
-        } else {
-            root._runClockPosition();
         }
+        root._runClockPosition();
     }
 
     function reportClockSize(width, height) {

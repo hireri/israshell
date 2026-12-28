@@ -34,32 +34,37 @@ FloatingWindow {
     }
     property int prevWidth: width
 
-    property bool _immediateReplace: false
+    property bool _skipNextPageReplace: false
+
+    function _replacePage(pageKey, immediate) {
+        const inst = SettingsRegistry.pageInstance(pageKey);
+        const nextIdx = SettingsPages.pageIndex(pageKey);
+        pageStack.enterOffset = nextIdx > pageStack.previousPage ? 48 : -48;
+        pageStack.previousPage = nextIdx;
+        searchField.clear();
+        if (immediate) {
+            pageStack.replace(inst, StackView.Immediate);
+            if (inst) {
+                inst.opacity = 1;
+                inst.y = 0;
+            }
+        } else {
+            pageStack.replace(inst);
+        }
+    }
 
     function open(pageKey, immediate) {
         if (SettingsPages.pageDef(pageKey) === null) {
             console.warn("[SettingsWindow] unknown page:", pageKey);
             return;
         }
-        searchField.clear();
         if (immediate) {
-            _immediateReplace = true;
-            try {
-                if (currentPage === pageKey) {
-                    const inst = SettingsRegistry.pageInstance(pageKey);
-                    pageStack.replace(inst, StackView.Immediate);
-                    if (inst) {
-                        inst.opacity = 1;
-                        inst.y = 0;
-                    }
-                    pageStack.previousPage = SettingsPages.pageIndex(pageKey);
-                } else {
-                    currentPage = pageKey;
-                }
-            } finally {
-                _immediateReplace = false;
-            }
+            _skipNextPageReplace = (currentPage !== pageKey);
+            currentPage = pageKey;
+            _skipNextPageReplace = false;
+            _replacePage(pageKey, true);
         } else {
+            searchField.clear();
             currentPage = pageKey;
         }
     }
@@ -93,7 +98,7 @@ FloatingWindow {
 
     Rectangle {
         anchors.fill: parent
-        color: Config.dim(Colors.md3.surface_container_low)
+        color: Qt.alpha(Colors.md3.surface_container_low, Config.blurOpacity)
     }
 
     MouseArea {
@@ -281,22 +286,9 @@ FloatingWindow {
                     Connections {
                         target: root
                         function onCurrentPageChanged() {
-                            const prevIdx = pageStack.previousPage;
-                            const nextIdx = SettingsPages.pageIndex(root.currentPage);
-                            pageStack.enterOffset = nextIdx > prevIdx ? 48 : -48;
-                            pageStack.previousPage = nextIdx;
-
-                            searchField.clear();
-                            const inst = SettingsRegistry.pageInstance(root.currentPage);
-                            if (root._immediateReplace) {
-                                pageStack.replace(inst, StackView.Immediate);
-                                if (inst) {
-                                    inst.opacity = 1;
-                                    inst.y = 0;
-                                }
-                            } else {
-                                pageStack.replace(inst);
-                            }
+                            if (root._skipNextPageReplace)
+                                return;
+                            root._replacePage(root.currentPage, false);
                         }
                     }
                 }

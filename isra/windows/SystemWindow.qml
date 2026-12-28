@@ -71,7 +71,7 @@ FloatingWindow {
 
     Rectangle {
         anchors.fill: parent
-        color: Config.dim(Colors.md3.surface_container_low)
+        color: Qt.alpha(Colors.md3.surface_container_low, Config.blurOpacity)
     }
 
     MouseArea {

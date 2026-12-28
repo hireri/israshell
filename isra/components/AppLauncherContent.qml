@@ -392,7 +392,7 @@ Item {
                 rightMargin: root._pad
             }
             radius: root.docked ? 20 : 28
-            color: Qt.alpha(Colors.md3.surface_container, Config.blurOpacity)
+            color: Config.dim(Colors.md3.surface_container)
             clip: true
 
             visible: root.docked ? opacity > 0.01 : true

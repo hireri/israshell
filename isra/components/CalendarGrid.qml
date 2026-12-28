@@ -220,7 +220,7 @@ Item {
                 bottomLeftRadius: index === 2 ? 6 : height / 2
                 topRightRadius: index === 1 ? 6 : height / 2
                 bottomRightRadius: index === 1 ? 6 : height / 2
-                color: navMa.containsMouse ? Colors.md3.surface_container_highest : Colors.md3.surface_container_high
+                color: Config.dim(navMa.containsMouse ? Colors.md3.surface_container_highest : Colors.md3.surface_container_high)
                 opacity: index === 0 && root.shownIdx === root.todayIdx ? 0 : 1
                 visible: opacity > 0
 

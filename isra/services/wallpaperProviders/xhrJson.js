@@ -3,7 +3,7 @@
 function getJson(url, onSuccess, onError) {
     const req = new XMLHttpRequest();
     req.open("GET", url);
-    req.setRequestHeader("User-Agent", "IsraShell/1.0");
+    req.setRequestHeader("User-Agent", "isra/1.0");
     req.onreadystatechange = () => {
         if (req.readyState !== XMLHttpRequest.DONE)
             return;

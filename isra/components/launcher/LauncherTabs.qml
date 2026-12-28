@@ -28,7 +28,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: height / 2
-        color: Colors.md3.surface_container_highest
+        color: Config.dim(Colors.md3.surface_container_highest)
     }
 
     SlidingIndicator {

@@ -29,7 +29,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: 16
-        color: Colors.md3.surface_container
+        color: Config.dim(Colors.md3.surface_container)
         Behavior on color {
             ColorAnimation { duration: 150 }
         }
@@ -81,7 +81,7 @@ Item {
                 width: 28
                 height: 28
                 radius: height / 2
-                color: addMa.containsMouse ? Colors.md3.surface_container_highest : Colors.md3.surface_container_high
+                color: Config.dim(addMa.containsMouse ? Colors.md3.surface_container_highest : Colors.md3.surface_container_high)
                 Behavior on color {
                     ColorAnimation { duration: 150 }
                 }
@@ -227,7 +227,7 @@ Item {
                     width: 26
                     height: 26
                     radius: height / 2
-                    color: linkMa.containsMouse ? Colors.md3.primary : Colors.md3.surface_container_highest
+                    color: linkMa.containsMouse ? Colors.md3.primary : Config.dim(Colors.md3.surface_container_highest)
                     Behavior on color {
                         ColorAnimation { duration: 150 }
                     }

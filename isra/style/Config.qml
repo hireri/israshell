@@ -7,7 +7,7 @@ import "../services/clockOptions.js" as ClockOptions
 
 Singleton {
     id: configRoot
-    property int revision: 0
+    signal updated()
     property bool showSeconds: false
     property int hourFormat: 0
     property int dateOrder: 0
@@ -27,7 +27,12 @@ Singleton {
     property bool desktopWidgetsBlur: false
 
     function dim(color) {
-        return Qt.alpha(color, Math.max(0, Math.min(1, blurOpacity)));
+        const t = Math.max(0, Math.min(1, blurOpacity));
+        if (t >= 0.99)
+            return color;
+        const a = 0.16 + 0.84 * Math.pow(t, 4);
+        const lift = Qt.tint(color, Qt.alpha(Colors.md3.on_surface, (1 - t) * (darkMode ? 0.12 : 0.04)));
+        return Qt.alpha(lift, a);
     }
 
     function blurAllowed(visible) {
@@ -346,7 +351,8 @@ Singleton {
             ocrPath: "~/.config/quickshell/isra/scripts/ocr.sh",
             songrecPath: "~/.config/quickshell/isra/scripts/songrec.sh",
             recordFormat: "mp4",
-            instantCapture: true
+            instantCapture: true,
+            toplevelWindowModeOnly: false
         })
     property bool useAwww: false
     property var clock: ClockOptions.defaults()
@@ -672,7 +678,8 @@ Singleton {
                 ocrPath: "~/.config/quickshell/isra/scripts/ocr.sh",
                 songrecPath: "~/.config/quickshell/isra/scripts/songrec.sh",
                 recordFormat: "mp4",
-                instantCapture: true
+                instantCapture: true,
+                toplevelWindowModeOnly: false
             },
             clock: ClockOptions.defaults(),
             gameOverlay: {
@@ -776,7 +783,7 @@ Singleton {
             }
         }
         if (changed)
-            configRoot.revision++;
+            configRoot.updated();
     }
 
     function __isPlainObject(v) {
@@ -913,29 +920,25 @@ Singleton {
             result.sounds = Object.assign({}, result.sounds, { unlock: data.sounds.lockUnlock });
 
         if (result.aiAssistant) {
-            const rawProviders = (data.aiAssistant && data.aiAssistant.providers && typeof data.aiAssistant.providers === "object")
-                ? data.aiAssistant.providers
-                : defs.aiAssistant.providers;
+            const rawProviders = __isPlainObject(data.aiAssistant?.providers) ? data.aiAssistant.providers : defs.aiAssistant.providers;
             const normProviders = {};
             for (const k in rawProviders) {
                 const p = rawProviders[k];
-                if (!p || typeof p !== "object")
+                if (!__isPlainObject(p))
                     continue;
                 const defP = defs.aiAssistant.providers[k];
-                const defTools = defP ? defP.tools : {
+                const defTools = defP?.tools ?? {
                     webSearch: p.apiType === "gemini" || p.supportsTools === true,
                     systemInfo: p.supportsTools === true,
                     systemControl: false,
                     shellSettings: false
                 };
                 normProviders[k] = Object.assign({}, p, {
-                    webSearchMode: p.webSearchMode || (defP ? defP.webSearchMode : "auto"),
-                    tools: Object.assign({}, defTools, (p.tools && typeof p.tools === "object") ? p.tools : {})
+                    webSearchMode: p.webSearchMode || defP?.webSearchMode || "auto",
+                    tools: Object.assign({}, defTools, __isPlainObject(p.tools) ? p.tools : {})
                 });
             }
-            result.aiAssistant = Object.assign({}, result.aiAssistant, {
-                providers: normProviders
-            });
+            result.aiAssistant = Object.assign({}, result.aiAssistant, { providers: normProviders });
         }
 
         return result;

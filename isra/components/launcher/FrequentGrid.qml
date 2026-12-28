@@ -41,7 +41,7 @@ Item {
                 width: root._tileW
                 height: root.height - 12
                 radius: Math.max(12, root.cornerRadius - 6)
-                color: ma.containsMouse ? Colors.md3.secondary_container : Colors.md3.surface_container_high
+                color: ma.containsMouse ? Colors.md3.secondary_container : Config.dim(Colors.md3.surface_container_high)
 
                 Behavior on color {
                     ColorAnimation {

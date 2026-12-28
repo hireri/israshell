@@ -32,7 +32,7 @@ Grid {
 
             width: root.cellWidth
             height: root.cellHeight
-            color: Qt.alpha(Colors.md3.surface_container_high, Config.blurOpacity)
+            color: Config.dim(Colors.md3.surface_container_high)
             radius: root.cornerSmall
 
             topLeftRadius: index === 0 ? root.cornerLarge : radius

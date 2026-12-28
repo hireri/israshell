@@ -235,7 +235,7 @@ FocusScope {
                 width: parent.width
                 height: root.rowH
                 radius: height / 2
-                color: Colors.md3.surface_container_high
+                color: Config.dim(Colors.md3.surface_container_high)
 
                 Repeater {
                     model: [{icon: "chevron-left", step: -1}, {icon: "chevron-right", step: 1}]
@@ -249,7 +249,7 @@ FocusScope {
                         radius: height / 2
                         anchors.verticalCenter: parent.verticalCenter
                         x: modelData.step < 0 ? 4 : dateRow.width - width - 4
-                        color: navMa.containsMouse ? Colors.md3.surface_container_highest : Colors.md3.surface_container_high
+                        color: Config.dim(navMa.containsMouse ? Colors.md3.surface_container_highest : Colors.md3.surface_container_high)
                         opacity: root.recurring ? 0.38 : 1
                         Behavior on color {
                             ColorAnimation { duration: 150 }
@@ -344,7 +344,7 @@ FocusScope {
                                 text: root._clock(root._minOf(timeRow.modelData))
                                 background: Rectangle {
                                     radius: height / 2
-                                    color: timeHover.hovered && timeField.enabled ? Colors.md3.surface_container_highest : Colors.md3.surface_container_high
+                                    color: Config.dim(timeHover.hovered && timeField.enabled ? Colors.md3.surface_container_highest : Colors.md3.surface_container_high)
                                     border.width: timeField.activeFocus ? 2 : 0
                                     border.color: Colors.md3.primary
                                     Behavior on color {
