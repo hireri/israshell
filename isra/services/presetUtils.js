@@ -43,6 +43,18 @@ const CATEGORIES = {
     ]
 };
 
+const EXCLUDED_KEYS = [
+    "aiAssistant",
+    "powerMenu",
+    "screencap",
+    "voice",
+    "localsend",
+    "dns",
+    "githubRepo",
+    "calendar",
+    "gameOverlay"
+];
+
 const PALETTE_KEYS = [
     "primary",
     "secondary",
@@ -171,35 +183,23 @@ function _buildPreview(config, wallPreview, wallPath, metaPalette) {
     const bar = _isPlainObject(cfg.bar) ? cfg.bar : {};
     const dock = _isPlainObject(cfg.floatingDock) ? cfg.floatingDock : {};
     const clock = _isPlainObject(cfg.clock) ? cfg.clock : {};
-    const cava = _isPlainObject(cfg.cava) ? cfg.cava : {};
-
-    let centerCount = 0;
-    if (Array.isArray(bar.center))
-        centerCount = bar.center.length;
-    else if (_isPlainObject(bar.center) && Array.isArray(bar.center.items))
-        centerCount = bar.center.items.length;
 
     return {
         darkMode: darkMode,
-        colorScheme: typeof cfg.colorScheme === "string" && cfg.colorScheme ? cfg.colorScheme : "scheme-tonal-spot",
         palette: _extractPalette(metaPalette, darkMode, true),
         wallpaper: wallPreview || wallPath || "",
         bar: {
-            mode: bar.mode !== undefined ? bar.mode : 0,
-            position: bar.position !== undefined ? bar.position : 0,
-            transparency: bar.transparency !== undefined ? bar.transparency : 1,
-            transparentPills: Boolean(bar.transparentPills),
-            outline: bar.outline !== undefined ? bar.outline : 1,
+            mode: bar.mode !== undefined ? Number(bar.mode) : 0,
+            position: bar.position !== undefined ? Number(bar.position) : 0,
+            transparency: bar.transparency !== undefined ? Number(bar.transparency) : 1,
+            outline: bar.outline !== undefined ? Number(bar.outline) : 1,
             meltPanels: bar.meltPanels !== undefined ? Boolean(bar.meltPanels) : true,
-            frameThickness: bar.frameThickness !== undefined ? Number(bar.frameThickness) : 8,
-            leftCount: Array.isArray(bar.left) ? bar.left.length : 0,
-            centerCount: centerCount,
-            rightCount: Array.isArray(bar.right) ? bar.right.length : 0
+            frameThickness: bar.frameThickness !== undefined ? Number(bar.frameThickness) : 8
         },
         dock: {
             enabled: Boolean(dock.enabled),
-            edge: dock.edge !== undefined ? dock.edge : 1,
-            iconSize: dock.iconSize !== undefined ? dock.iconSize : 32,
+            edge: dock.edge !== undefined ? Number(dock.edge) : 1,
+            iconSize: dock.iconSize !== undefined ? Number(dock.iconSize) : 32,
             melt: dock.melt !== undefined ? Number(dock.melt) : 0,
             showLauncher: dock.showLauncher !== undefined ? Boolean(dock.showLauncher) : true,
             showTrash: Boolean(dock.showTrash),
@@ -209,12 +209,7 @@ function _buildPreview(config, wallPreview, wallPath, metaPalette) {
             enabled: cfg.desktopClock !== undefined ? Boolean(cfg.desktopClock) : true,
             layout: typeof clock.layout === "string" && clock.layout ? clock.layout : "digital"
         },
-        cava: {
-            enabled: Boolean(cava.enabled),
-            position: cava.position !== undefined ? cava.position : 1
-        },
         widgetCount: Array.isArray(cfg.desktopWidgets) ? cfg.desktopWidgets.length : 0,
-        screenCorners: cfg.screenCorners !== undefined ? Boolean(cfg.screenCorners) : true,
         blurEffects: Boolean(cfg.blurEffects),
         blurOpacity: cfg.blurOpacity !== undefined ? Number(cfg.blurOpacity) : 1
     };
@@ -275,6 +270,8 @@ function parsePreset(rawJson, fileInfo) {
 function buildPresetPayload(name, configData, wallInfo, md3Palette, existingMeta) {
     const cleanName = String(name || "").trim() || ("Preset " + _formatTimestamp());
     const cfg = _isPlainObject(configData) ? _clone(configData) : {};
+    for (const key of EXCLUDED_KEYS)
+        delete cfg[key];
     const wInfo = _isPlainObject(wallInfo)
         ? wallInfo
         : (typeof wallInfo === "string" ? { wallpaper: wallInfo, wallpaperPreview: "" } : {});
@@ -300,6 +297,15 @@ function buildPresetPayload(name, configData, wallInfo, md3Palette, existingMeta
     };
 }
 
+function pickChanged(before, after) {
+    const out = {};
+    for (const key in before) {
+        if (JSON.stringify(before[key]) !== JSON.stringify(after[key]))
+            out[key] = _clone(before[key]);
+    }
+    return out;
+}
+
 function buildConfigPatch(presetConfig, scopes) {
     if (!_isPlainObject(presetConfig))
         return {};
@@ -309,7 +315,7 @@ function buildConfigPatch(presetConfig, scopes) {
         : { layout: true, wallpaper: true, theme: true, preferences: false };
 
     const patch = {};
-    for (const cat of ["layout", "wallpaper", "theme"]) {
+    for (const cat of Object.keys(CATEGORIES)) {
         if (!s[cat])
             continue;
         for (const key of CATEGORIES[cat]) {
@@ -320,7 +326,7 @@ function buildConfigPatch(presetConfig, scopes) {
 
     if (s.preferences) {
         for (const key of Object.keys(presetConfig)) {
-            if (!_ASSIGNED_KEYS[key] && presetConfig[key] !== undefined)
+            if (!_ASSIGNED_KEYS[key] && !EXCLUDED_KEYS.includes(key) && presetConfig[key] !== undefined)
                 patch[key] = _clone(presetConfig[key]);
         }
     }

@@ -8,40 +8,26 @@ const src = fs
 
 const P = new Function(
     src +
-        "; return { CATEGORIES, PALETTE_KEYS, parsePreset, buildPresetPayload, buildConfigPatch, slugifyFilename };"
+        "; return { CATEGORIES, PALETTE_KEYS, parsePreset, buildPresetPayload, buildConfigPatch, pickChanged, slugifyFilename };"
 )();
 
-// 1. CATEGORIES coverage & disjointness
 {
-    const layoutSet = new Set(P.CATEGORIES.layout);
-    const wallSet = new Set(P.CATEGORIES.wallpaper);
-    const themeSet = new Set(P.CATEGORIES.theme);
-
-    assert.strictEqual(layoutSet.size, P.CATEGORIES.layout.length, "layout keys unique");
-    assert.strictEqual(wallSet.size, P.CATEGORIES.wallpaper.length, "wallpaper keys unique");
-    assert.strictEqual(themeSet.size, P.CATEGORIES.theme.length, "theme keys unique");
-
-    for (const k of layoutSet) {
-        assert(!wallSet.has(k) && !themeSet.has(k), `duplicate key in layout: ${k}`);
+    const seen = new Set();
+    for (const [cat, keys] of Object.entries(P.CATEGORIES)) {
+        for (const k of keys) {
+            assert(!seen.has(k), `duplicate key in ${cat}: ${k}`);
+            seen.add(k);
+        }
     }
-    for (const k of wallSet) {
-        assert(!themeSet.has(k), `duplicate key between wallpaper & theme: ${k}`);
-    }
-
-    assert(layoutSet.has("bar"));
-    assert(layoutSet.has("floatingDock"));
-    assert(layoutSet.has("desktopWidgets"));
-    assert(wallSet.has("background"));
-    assert(wallSet.has("cava"));
-    assert(wallSet.has("useAwww"));
-    assert(wallSet.has("screensaver"));
-    assert(themeSet.has("darkMode"));
-    assert(themeSet.has("colorScheme"));
-    assert(themeSet.has("sourceColorIndex"));
-    assert(themeSet.has("blurEffects"));
 }
 
-// 2. slugifyFilename
+{
+    const unsafe = { powerMenu: [1], aiAssistant: { a: 1 }, voice: {}, language: "en" };
+    assert.deepStrictEqual(P.buildConfigPatch(unsafe, { preferences: true }), { language: "en" });
+    assert.deepStrictEqual(P.buildPresetPayload("x", unsafe, null, null, null).config, { language: "en" });
+    assert.deepStrictEqual(P.pickChanged({ a: 1, b: { c: 2 } }, { a: 1, b: { c: 3 } }), { b: { c: 2 } });
+}
+
 {
     assert.strictEqual(P.slugifyFilename("Catppuccin Mocha"), "catppuccin-mocha");
     assert.strictEqual(P.slugifyFilename("  My__Cool/Preset!!  "), "my-coolpreset");
@@ -52,7 +38,6 @@ const P = new Function(
     assert.strictEqual(P.slugifyFilename("a".repeat(100)).length, 64);
 }
 
-// 3. buildPresetPayload
 {
     const sampleCfg = {
         darkMode: false,
@@ -94,14 +79,12 @@ const P = new Function(
     assert.strictEqual(payload.meta.palette.primary, "#112233");
     assert.deepStrictEqual(payload.config, sampleCfg);
 
-    // Transparent / missing palette yields null
     const noPal = P.buildPresetPayload("NoPal", sampleCfg, null, { primary: "transparent", surface: "" });
     assert.strictEqual(noPal.meta.palette, null);
     assert.strictEqual(noPal.meta.wallpaper, "");
     assert.strictEqual(noPal.meta.wallpaperPreview, "");
 }
 
-// 4. parsePreset (v2)
 {
     const v2 = {
         _presetVersion: 2,
@@ -161,19 +144,14 @@ const P = new Function(
     assert.strictEqual(parsed.wallpaperPreview, "/home/u/.cache/frame.png");
     assert.strictEqual(parsed.preview.wallpaper, "/home/u/.cache/frame.png");
     assert.strictEqual(parsed.preview.darkMode, true);
-    assert.strictEqual(parsed.preview.colorScheme, "scheme-expressive");
     assert.strictEqual(parsed.preview.palette.primary, "#bb86fc");
     assert.deepStrictEqual(parsed.preview.bar, {
         mode: 2,
         position: 1,
         transparency: 2,
-        transparentPills: true,
         outline: 0,
         meltPanels: true,
-        frameThickness: 8,
-        leftCount: 2,
-        centerCount: 1,
-        rightCount: 3
+        frameThickness: 8
     });
     assert.deepStrictEqual(parsed.preview.dock, {
         enabled: true,
@@ -185,14 +163,11 @@ const P = new Function(
         showMusicPlayer: false
     });
     assert.deepStrictEqual(parsed.preview.clock, { enabled: false, layout: "analog" });
-    assert.deepStrictEqual(parsed.preview.cava, { enabled: true, position: 0 });
     assert.strictEqual(parsed.preview.widgetCount, 2);
-    assert.strictEqual(parsed.preview.screenCorners, false);
     assert.strictEqual(parsed.preview.blurEffects, true);
     assert.strictEqual(parsed.preview.blurOpacity, 1);
 }
 
-// 5. parsePreset (legacy v1)
 {
     const legacyDark = {
         darkMode: true,
@@ -211,7 +186,6 @@ const P = new Function(
     assert.strictEqual(p1.hasWallpaper, false);
     assert.strictEqual(p1.palette, null);
     assert.strictEqual(p1.preview.darkMode, true);
-    assert.strictEqual(p1.preview.bar.centerCount, 2);
     assert.ok(p1.preview.palette && p1.preview.palette.surface.startsWith("#"));
 
     const legacyLight = { darkMode: false };
@@ -220,30 +194,24 @@ const P = new Function(
     assert.strictEqual(p2.preview.darkMode, false);
     assert.notStrictEqual(p2.preview.palette.surface, p1.preview.palette.surface, "light vs dark fallback surface differ");
 
-    // Invalid inputs
     assert.strictEqual(P.parsePreset("{bad json"), null);
     assert.strictEqual(P.parsePreset([1, 2, 3]), null);
     assert.strictEqual(P.parsePreset(null), null);
 }
 
-// 6. buildConfigPatch
 {
     const fullCfg = {
-        // layout
         bar: { mode: 4 },
         floatingDock: { enabled: true },
         desktopClock: false,
-        // wallpaper
         background: { transitionType: "wipe" },
         cava: { enabled: true },
         useAwww: true,
         screensaver: { enabled: true },
-        // theme
         darkMode: false,
         colorScheme: "scheme-rainbow",
         sourceColorIndex: 3,
         blurEffects: true,
-        // preferences
         sounds: { enabled: false },
         nightLight: { nightTemp: 3500 },
         pinnedApps: ["firefox"],
@@ -262,7 +230,6 @@ const P = new Function(
     const prefsOnly = P.buildConfigPatch(fullCfg, { layout: false, wallpaper: false, theme: false, preferences: true });
     assert.deepStrictEqual(Object.keys(prefsOnly).sort(), ["customPref", "nightLight", "pinnedApps", "sounds"]);
 
-    // Default scopes (layout + wallpaper + theme, not preferences)
     const defPatch = P.buildConfigPatch(fullCfg);
     assert.strictEqual(defPatch.sounds, undefined);
     assert.strictEqual(defPatch.pinnedApps, undefined);
@@ -270,7 +237,6 @@ const P = new Function(
     assert.strictEqual(defPatch.useAwww, true);
     assert.strictEqual(defPatch.darkMode, false);
 
-    // Mutating patch must not mutate original config
     defPatch.bar.mode = 99;
     assert.strictEqual(fullCfg.bar.mode, 4);
 }

@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
 import Quickshell.Widgets
-import qs.style
+import qs.components
 import "../../services/presetUtils.js" as PresetUtils
 
 ClippingRectangle {
@@ -14,77 +14,83 @@ ClippingRectangle {
     radius: 14
     antialiasing: true
     color: "transparent"
+    implicitWidth: 320
+    implicitHeight: 180
 
     readonly property var _p: root.preview ?? ({})
-    readonly property bool _dark: _p.darkMode !== undefined ? Boolean(_p.darkMode) : true
-    readonly property var _fallbackPal: _dark ? PresetUtils.FALLBACK_DARK_PALETTE : PresetUtils.FALLBACK_LIGHT_PALETTE
-
-    function _pickColor(key) {
-        const raw = root._p.palette ? root._p.palette[key] : "";
-        if (typeof raw === "string") {
-            const s = raw.trim();
-            if (s.length > 0 && s.toLowerCase() !== "transparent")
-                return s;
-        }
-        return root._fallbackPal[key];
-    }
-
-    readonly property var pal: ({
-        primary: _pickColor("primary"),
-        secondary: _pickColor("secondary"),
-        tertiary: _pickColor("tertiary"),
-        surface: _pickColor("surface"),
-        surface_container: _pickColor("surface_container"),
-        surface_container_high: _pickColor("surface_container_high"),
-        on_surface: _pickColor("on_surface"),
-        outline: _pickColor("outline")
-    })
-
+    readonly property var pal: _p.palette ?? (_p.darkMode === false ? PresetUtils.FALLBACK_LIGHT_PALETTE : PresetUtils.FALLBACK_DARK_PALETTE)
     readonly property var _bar: _p.bar ?? ({})
-    readonly property int _barMode: _bar.mode !== undefined ? Number(_bar.mode) : 0
-    readonly property int _barPos: _bar.position !== undefined ? Number(_bar.position) : 0
-    readonly property int _barTransparency: _bar.transparency !== undefined ? Number(_bar.transparency) : 1
-    readonly property real _barOutline: _bar.outline !== undefined ? Number(_bar.outline) : 1
-    readonly property bool _barMeltPref: _bar.meltPanels !== undefined ? Boolean(_bar.meltPanels) : true
-    readonly property int _frameW: _bar.frameThickness !== undefined
-        ? Math.max(4, Math.min(10, Math.round(Number(_bar.frameThickness) * 0.35)))
-        : 5
+    readonly property var _dock: _p.dock ?? ({})
+
+    readonly property int _barMode: _bar.mode ?? 0
+    readonly property int _barPos: _bar.position ?? 0
+    readonly property int _barTransparency: _bar.transparency ?? 1
+    readonly property real _barOutline: _bar.outline ?? 1
+    readonly property int _frameW: Math.max(4, Math.min(10, Math.round((_bar.frameThickness ?? 8) * 0.35)))
+    readonly property int _barH: 15
 
     readonly property bool _isTopBar: _barPos === 0
     readonly property bool _isFloatingBar: _barMode === 2
     readonly property bool _isChromebookBar: _barMode === 3
     readonly property bool _isFrameBar: _barMode === 4 && _barTransparency !== 2
-    readonly property bool _isJoinedMode: (_barMode === 0 || _barMode === 1 || _barMode === 4) && _barTransparency !== 2
-    readonly property bool _isMelted: _barMeltPref && _isJoinedMode
-
-    readonly property int _barH: 15
+    readonly property bool _isMelted: (_bar.meltPanels ?? true) && (_barMode === 0 || _barMode === 1 || _barMode === 4) && _barTransparency !== 2
     readonly property bool _hasOutline: _barOutline > 0 && _barTransparency !== 2
 
-    readonly property bool _blurEffects: Boolean(_p.blurEffects)
-    readonly property real _blurOpacity: _p.blurOpacity !== undefined
-        ? Math.max(0.15, Math.min(1.0, Number(_p.blurOpacity)))
-        : 1.0
-    readonly property bool _useFrostedBlur: _blurEffects && (_blurOpacity < 0.99 || _barTransparency === 2)
+    readonly property real _blurOpacity: Math.max(0.15, Math.min(1.0, _p.blurOpacity ?? 1.0))
+    readonly property bool _useFrostedBlur: Boolean(_p.blurEffects) && (_blurOpacity < 0.99 || _barTransparency === 2)
+    readonly property color _panelFill: Qt.alpha(pal.surface_container, _blurOpacity)
+    readonly property color _barFill: Qt.alpha(pal.surface_container, _barTransparency === 2 ? 0.25 : _blurOpacity)
+    readonly property color _outlineCol: Qt.alpha(pal.outline, 0.55 * Math.min(1, Math.max(0.4, _barOutline)))
 
-    readonly property real _barAlpha: _barTransparency === 2 ? 0.25 : _blurOpacity
-    readonly property color _panelFill: Qt.alpha(root.pal.surface_container, root._blurOpacity)
-    readonly property color _barFill: Qt.alpha(root.pal.surface_container, root._barAlpha)
-    readonly property color _outlineCol: Qt.alpha(root.pal.outline, 0.55 * Math.min(1, Math.max(0.4, _barOutline)))
-
-    readonly property var _dock: _p.dock ?? ({})
     readonly property bool _dockEnabled: Boolean(_dock.enabled)
-    readonly property int _dockEdge: _dock.edge !== undefined ? Number(_dock.edge) : 1
-    readonly property int _dockIconSize: _dock.iconSize !== undefined ? Number(_dock.iconSize) : 32
-    readonly property int _dockMeltMode: _dock.melt !== undefined ? Number(_dock.melt) : 0
+    readonly property int _dockEdge: _dock.edge ?? 1
+    readonly property int _dockMeltMode: _dock.melt ?? 0
     readonly property bool _dockMelted: _dockMeltMode === 1 || (_dockMeltMode === 0 && _isMelted)
-    readonly property bool _dockShowLauncher: _dock.showLauncher !== undefined ? Boolean(_dock.showLauncher) : true
-    readonly property bool _dockShowTrash: Boolean(_dock.showTrash)
-    readonly property bool _dockShowMusicPlayer: Boolean(_dock.showMusicPlayer)
 
-    readonly property string _wallpaper: typeof _p.wallpaper === "string" ? _p.wallpaper : ""
+    readonly property bool _barInMelt: _isFrameBar || _isMelted
+    readonly property bool _useMelt: _barInMelt || (_dockEnabled && _dockMelted)
 
-    implicitWidth: 320
-    implicitHeight: 180
+    signal _backdropChanged()
+
+    onWidthChanged: _backdropChanged()
+    onHeightChanged: _backdropChanged()
+    on_UseFrostedBlurChanged: _backdropChanged()
+
+    component GlassFill: Item {
+        id: glass
+        property color fillColor: root._panelFill
+        property rect sampleRect: Qt.rect(0, 0, 0, 0)
+        anchors.fill: parent
+
+        ShaderEffectSource {
+            id: blurSample
+            anchors.fill: parent
+            visible: root._useFrostedBlur
+            sourceItem: root._useFrostedBlur ? blurEffect : null
+            sourceRect: glass.sampleRect
+            hideSource: true
+            live: false
+
+            Connections {
+                target: root
+                function on_BackdropChanged() { blurSample.scheduleUpdate(); }
+            }
+            onSourceRectChanged: scheduleUpdate()
+            onVisibleChanged: if (visible) scheduleUpdate()
+            Component.onCompleted: if (visible) scheduleUpdate()
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            color: glass.fillColor
+        }
+    }
+
+    component DockSep: Rectangle {
+        width: dockShape.isHorizontal ? 1 : (dockShape.tile - 2)
+        height: dockShape.isHorizontal ? (dockShape.tile - 2) : 1
+        color: Qt.alpha(root.pal.outline, 0.45)
+    }
 
     Item {
         id: wallpaperLayer
@@ -96,27 +102,22 @@ ClippingRectangle {
             anchors.fill: parent
             gradient: Gradient {
                 orientation: Gradient.Vertical
-                GradientStop {
-                    position: 0.0
-                    color: Qt.tint(root.pal.surface, Qt.alpha(root.pal.primary, 0.22))
-                }
-                GradientStop {
-                    position: 1.0
-                    color: Qt.tint(root.pal.surface, Qt.alpha(root.pal.tertiary, 0.12))
-                }
+                GradientStop { position: 0.0; color: Qt.tint(root.pal.surface, Qt.alpha(root.pal.primary, 0.22)) }
+                GradientStop { position: 1.0; color: Qt.tint(root.pal.surface, Qt.alpha(root.pal.tertiary, 0.12)) }
             }
         }
 
         Image {
             id: wallImg
             anchors.fill: parent
-            source: root._wallpaper !== "" ? "file://" + root._wallpaper : ""
+            source: root._p.wallpaper ? "file://" + root._p.wallpaper : ""
             fillMode: Image.PreserveAspectCrop
             smooth: true
             mipmap: true
             asynchronous: true
             sourceSize: Qt.size(560, 315)
             visible: status === Image.Ready
+            onStatusChanged: if (status === Image.Ready) root._backdropChanged()
         }
     }
 
@@ -131,55 +132,95 @@ ClippingRectangle {
         autoPaddingEnabled: false
     }
 
-    Item {
-        id: frameLayer
-        visible: root._isFrameBar
+    readonly property var _meltPanels: {
+        if (!root._useMelt)
+            return [];
+        const list = [];
+        if (root._isMelted) {
+            list.push({
+                x: sidePanel.x,
+                y: sidePanel.y,
+                width: sidePanel.width,
+                height: sidePanel.height,
+                edge: root._isTopBar ? 0 : 1,
+                depth: sidePanel.height
+            });
+        }
+        if (root._dockEnabled && root._dockMelted) {
+            list.push({
+                x: dockShape.x,
+                y: dockShape.y,
+                width: dockShape.width,
+                height: dockShape.height,
+                edge: root._dockEdge,
+                depth: dockShape.isHorizontal ? dockShape.height : dockShape.width
+            });
+        }
+        return list;
+    }
+
+    readonly property real _meltInnerX1: root._isFrameBar ? root._frameW : 0
+    readonly property real _meltInnerX2: root.width - (root._isFrameBar ? root._frameW : 0)
+    readonly property real _meltInnerY1: root._isFrameBar
+        ? (root._isTopBar ? root._barH : root._frameW)
+        : (root._barInMelt && root._isTopBar ? root._barH : 0)
+    readonly property real _meltInnerY2: root.height - (root._isFrameBar
+        ? (root._isTopBar ? root._frameW : root._barH)
+        : (root._barInMelt && !root._isTopBar ? root._barH : 0))
+    readonly property real _meltBarLine: root._barInMelt
+        ? (root._isTopBar ? root._barH : (root.height - root._barH))
+        : (root._isTopBar ? 0 : root.height)
+
+    MeltFrame {
+        id: meltMaskShape
         anchors.fill: parent
+        visible: root._useMelt && root._useFrostedBlur
+        innerX1: root._meltInnerX1
+        innerX2: root._meltInnerX2
+        innerY1: root._meltInnerY1
+        innerY2: root._meltInnerY2
+        innerRadius: root._isFrameBar ? 8 : 0
+        barLine: root._meltBarLine
+        barEdge: root._isTopBar ? 0 : 1
+        panels: root._meltPanels
+        meltRadius: 9
+        fillet: 8
+        frameColor: "white"
+        outlineColor: "transparent"
+    }
 
-        ShaderEffectSource {
-            anchors.fill: parent
-            visible: root._useFrostedBlur
-            sourceItem: root._useFrostedBlur ? blurEffect : null
-            hideSource: true
-            live: true
-        }
+    ShaderEffectSource {
+        id: meltMaskSrc
+        anchors.fill: parent
+        visible: false
+        sourceItem: (root._useMelt && root._useFrostedBlur) ? meltMaskShape : null
+        hideSource: true
+        live: true
+    }
 
-        Rectangle {
-            anchors.fill: parent
-            color: root._barFill
-        }
+    MultiEffect {
+        anchors.fill: parent
+        visible: root._useMelt && root._useFrostedBlur
+        source: (root._useMelt && root._useFrostedBlur) ? blurEffect : null
+        maskEnabled: true
+        maskSource: meltMaskSrc
+    }
 
-        ClippingRectangle {
-            id: frameViewport
-            anchors {
-                fill: parent
-                topMargin: root._isTopBar ? root._barH : root._frameW
-                bottomMargin: root._isTopBar ? root._frameW : root._barH
-                leftMargin: root._frameW
-                rightMargin: root._frameW
-            }
-            radius: 8
-            antialiasing: true
-            color: "transparent"
-
-            ShaderEffectSource {
-                x: -frameViewport.x
-                y: -frameViewport.y
-                width: root.width
-                height: root.height
-                sourceItem: root._isFrameBar ? wallpaperLayer : null
-                live: true
-            }
-
-            Rectangle {
-                visible: root._hasOutline
-                anchors.fill: parent
-                radius: frameViewport.radius
-                color: "transparent"
-                border.width: 1
-                border.color: root._outlineCol
-            }
-        }
+    MeltFrame {
+        anchors.fill: parent
+        visible: root._useMelt
+        innerX1: root._meltInnerX1
+        innerX2: root._meltInnerX2
+        innerY1: root._meltInnerY1
+        innerY2: root._meltInnerY2
+        innerRadius: root._isFrameBar ? 8 : 0
+        barLine: root._meltBarLine
+        barEdge: root._isTopBar ? 0 : 1
+        panels: root._meltPanels
+        meltRadius: 9
+        fillet: 8
+        frameColor: root._barFill
+        outlineColor: root._hasOutline ? root._outlineCol : "transparent"
     }
 
     ClippingRectangle {
@@ -189,15 +230,10 @@ ClippingRectangle {
 
         width: Math.round(parent.width * 0.34)
         height: Math.round(parent.height * 0.58)
-
-        x: root._isMelted
-            ? (parent.width - width - frameInset)
-            : (parent.width - width - frameInset - floatGap)
+        x: parent.width - width - frameInset - (root._isMelted ? 0 : floatGap)
         y: root._isTopBar
             ? (root._isMelted ? root._barH : (root._barH + (root._isFloatingBar ? 13 : 7)))
-            : (root._isMelted
-                ? (parent.height - root._barH - height)
-                : (parent.height - root._barH - height - (root._isFloatingBar ? 13 : 7)))
+            : (parent.height - root._barH - height - (root._isMelted ? 0 : (root._isFloatingBar ? 13 : 7)))
 
         topLeftRadius: (!root._isMelted || !root._isTopBar) ? 10 : 0
         bottomLeftRadius: (!root._isMelted || root._isTopBar) ? 10 : 0
@@ -206,51 +242,25 @@ ClippingRectangle {
         antialiasing: true
         color: "transparent"
 
-        ShaderEffectSource {
-            anchors.fill: parent
-            visible: root._useFrostedBlur
-            sourceItem: root._useFrostedBlur ? blurEffect : null
-            sourceRect: Qt.rect(sidePanel.x, sidePanel.y, sidePanel.width, sidePanel.height)
-            hideSource: true
-            live: true
-        }
-
-        Rectangle {
-            anchors.fill: parent
-            color: root._panelFill
+        GlassFill {
+            visible: !root._isMelted
+            sampleRect: Qt.rect(sidePanel.x, sidePanel.y, sidePanel.width, sidePanel.height)
         }
 
         Rectangle {
             visible: root._hasOutline && !root._isMelted
             anchors.fill: parent
-            radius: 10
-            color: "transparent"
-            border.width: 1
-            border.color: root._outlineCol
-        }
-
-        Rectangle {
-            visible: root._hasOutline && root._isMelted
-            anchors {
-                fill: parent
-                rightMargin: -1
-                topMargin: root._isTopBar ? -1 : 0
-                bottomMargin: root._isTopBar ? 0 : -1
-            }
             topLeftRadius: sidePanel.topLeftRadius
             bottomLeftRadius: sidePanel.bottomLeftRadius
-            topRightRadius: 0
-            bottomRightRadius: 0
+            topRightRadius: sidePanel.topRightRadius
+            bottomRightRadius: sidePanel.bottomRightRadius
             color: "transparent"
             border.width: 1
             border.color: root._outlineCol
         }
 
         Column {
-            anchors {
-                fill: parent
-                margins: 8
-            }
+            anchors { fill: parent; margins: 8 }
             spacing: 6
 
             Rectangle {
@@ -263,20 +273,8 @@ ClippingRectangle {
             Row {
                 width: parent.width
                 spacing: 5
-
-                Rectangle {
-                    width: (parent.width - 5) / 2
-                    height: 14
-                    radius: 5
-                    color: root.pal.secondary
-                }
-
-                Rectangle {
-                    width: (parent.width - 5) / 2
-                    height: 14
-                    radius: 5
-                    color: root.pal.tertiary
-                }
+                Rectangle { width: (parent.width - 5) / 2; height: 14; radius: 5; color: root.pal.secondary }
+                Rectangle { width: (parent.width - 5) / 2; height: 14; radius: 5; color: root.pal.tertiary }
             }
 
             Rectangle {
@@ -288,11 +286,7 @@ ClippingRectangle {
                 border.color: Qt.alpha(root.pal.outline, 0.35)
 
                 Rectangle {
-                    anchors {
-                        left: parent.left
-                        verticalCenter: parent.verticalCenter
-                        leftMargin: 3
-                    }
+                    anchors { left: parent.left; verticalCenter: parent.verticalCenter; leftMargin: 3 }
                     width: parent.width * 0.45
                     height: 5
                     radius: 2.5
@@ -304,7 +298,7 @@ ClippingRectangle {
 
     ClippingRectangle {
         id: barShape
-        visible: !root._isFrameBar
+        visible: !root._barInMelt
         x: root._isFloatingBar ? 8 : 0
         y: root._isTopBar
             ? (root._isFloatingBar ? 6 : 0)
@@ -313,24 +307,15 @@ ClippingRectangle {
         height: root._barH
 
         topLeftRadius: root._isFloatingBar ? height / 2 : (!root._isTopBar && root._isChromebookBar ? 8 : 0)
-        topRightRadius: root._isFloatingBar ? height / 2 : (!root._isTopBar && root._isChromebookBar ? 8 : 0)
+        topRightRadius: topLeftRadius
         bottomLeftRadius: root._isFloatingBar ? height / 2 : (root._isTopBar && root._isChromebookBar ? 8 : 0)
-        bottomRightRadius: root._isFloatingBar ? height / 2 : (root._isTopBar && root._isChromebookBar ? 8 : 0)
+        bottomRightRadius: bottomLeftRadius
         antialiasing: true
         color: "transparent"
 
-        ShaderEffectSource {
-            anchors.fill: parent
-            visible: root._useFrostedBlur
-            sourceItem: root._useFrostedBlur ? blurEffect : null
-            sourceRect: Qt.rect(barShape.x, barShape.y, barShape.width, barShape.height)
-            hideSource: true
-            live: true
-        }
-
-        Rectangle {
-            anchors.fill: parent
-            color: root._barFill
+        GlassFill {
+            fillColor: root._barFill
+            sampleRect: Qt.rect(barShape.x, barShape.y, barShape.width, barShape.height)
         }
 
         Rectangle {
@@ -347,7 +332,6 @@ ClippingRectangle {
             anchors {
                 left: parent.left
                 right: parent.right
-                rightMargin: root._isMelted ? (sidePanel.width - 1) : 0
                 top: root._isTopBar ? undefined : parent.top
                 bottom: root._isTopBar ? parent.bottom : undefined
             }
@@ -363,30 +347,9 @@ ClippingRectangle {
             : (parent.height - (root._isFloatingBar ? 6 : 0) - root._barH + (root._barH - height) / 2)
         spacing: 3
 
-        Rectangle {
-            width: 4
-            height: 4
-            radius: 2
-            color: Qt.alpha(root.pal.on_surface, 0.35)
-        }
-        Rectangle {
-            width: 14
-            height: 4
-            radius: 2
-            color: root.pal.primary
-        }
-        Rectangle {
-            width: 4
-            height: 4
-            radius: 2
-            color: Qt.alpha(root.pal.on_surface, 0.35)
-        }
-    }
-
-    component DockSep: Rectangle {
-        width: dockShape.isHorizontal ? 1 : (dockShape.tile - 2)
-        height: dockShape.isHorizontal ? (dockShape.tile - 2) : 1
-        color: Qt.alpha(root.pal.outline, 0.45)
+        Rectangle { width: 4; height: 4; radius: 2; color: Qt.alpha(root.pal.on_surface, 0.35) }
+        Rectangle { width: 14; height: 4; radius: 2; color: root.pal.primary }
+        Rectangle { width: 4; height: 4; radius: 2; color: Qt.alpha(root.pal.on_surface, 0.35) }
     }
 
     ClippingRectangle {
@@ -394,14 +357,15 @@ ClippingRectangle {
         visible: root._dockEnabled
         readonly property bool isHorizontal: root._dockEdge === 0 || root._dockEdge === 1
         readonly property int frameInset: root._isFrameBar ? root._frameW : 0
-        readonly property int floatGap: 6
-        readonly property int edgeGap: root._dockMelted ? frameInset : (frameInset + floatGap)
+        readonly property int edgeGap: root._dockMelted ? frameInset : (frameInset + 6)
         readonly property int barOffset: root._barH + (root._isFloatingBar ? 12 : (root._dockMelted ? 0 : 6))
-        readonly property int tile: Math.max(9, Math.min(13, Math.round(root._dockIconSize * 0.34)))
-        readonly property int pad: 5
+        readonly property int tile: Math.max(9, Math.min(13, Math.round((root._dock.iconSize ?? 32) * 0.34)))
+        readonly property bool showLauncher: root._dock.showLauncher ?? true
+        readonly property bool showTrash: Boolean(root._dock.showTrash)
+        readonly property bool showMusic: Boolean(root._dock.showMusicPlayer)
 
-        width: dockContent.implicitWidth + pad * 2
-        height: dockContent.implicitHeight + pad * 2
+        width: dockContent.implicitWidth + 10
+        height: dockContent.implicitHeight + 10
 
         topLeftRadius: (root._dockMelted && (root._dockEdge === 0 || root._dockEdge === 2)) ? 0 : 7
         topRightRadius: (root._dockMelted && (root._dockEdge === 0 || root._dockEdge === 3)) ? 0 : 7
@@ -419,29 +383,14 @@ ClippingRectangle {
                 ? parent.height - height - (!root._isTopBar ? barOffset : edgeGap)
                 : Math.round((parent.height - height) / 2))
 
-        ShaderEffectSource {
-            anchors.fill: parent
-            visible: root._useFrostedBlur
-            sourceItem: root._useFrostedBlur ? blurEffect : null
-            sourceRect: Qt.rect(dockShape.x, dockShape.y, dockShape.width, dockShape.height)
-            hideSource: true
-            live: true
+        GlassFill {
+            visible: !root._dockMelted
+            sampleRect: Qt.rect(dockShape.x, dockShape.y, dockShape.width, dockShape.height)
         }
 
         Rectangle {
+            visible: root._hasOutline && !root._dockMelted
             anchors.fill: parent
-            color: root._panelFill
-        }
-
-        Rectangle {
-            visible: root._hasOutline
-            anchors {
-                fill: parent
-                leftMargin: (root._dockMelted && root._dockEdge === 2) ? -1 : 0
-                rightMargin: (root._dockMelted && root._dockEdge === 3) ? -1 : 0
-                topMargin: (root._dockMelted && root._dockEdge === 0) ? -1 : 0
-                bottomMargin: (root._dockMelted && root._dockEdge === 1) ? -1 : 0
-            }
             topLeftRadius: dockShape.topLeftRadius
             topRightRadius: dockShape.topRightRadius
             bottomLeftRadius: dockShape.bottomLeftRadius
@@ -459,43 +408,21 @@ ClippingRectangle {
             horizontalItemAlignment: Grid.AlignHCenter
             verticalItemAlignment: Grid.AlignVCenter
 
-            Rectangle {
-                visible: root._dockShowLauncher
-                width: dockShape.tile
-                height: dockShape.tile
-                radius: width / 2
-                color: root.pal.primary
-            }
+            Rectangle { visible: dockShape.showLauncher; width: dockShape.tile; height: dockShape.tile; radius: width / 2; color: root.pal.primary }
+            DockSep { visible: dockShape.showLauncher }
 
-            DockSep { visible: root._dockShowLauncher }
+            Rectangle { width: dockShape.tile; height: dockShape.tile; radius: 3.5; color: Qt.tint(root.pal.surface_container_high, Qt.alpha(root.pal.primary, 0.32)) }
+            Rectangle { width: dockShape.tile; height: dockShape.tile; radius: 3.5; color: Qt.tint(root.pal.surface_container_high, Qt.alpha(root.pal.secondary, 0.42)) }
+            Rectangle { width: dockShape.tile; height: dockShape.tile; radius: 3.5; color: Qt.tint(root.pal.surface_container_high, Qt.alpha(root.pal.tertiary, 0.42)) }
 
-            Rectangle {
-                width: dockShape.tile
-                height: dockShape.tile
-                radius: 3
-                color: Qt.tint(root.pal.surface_container_high, Qt.alpha(root.pal.primary, 0.35))
-            }
-            Rectangle {
-                width: dockShape.tile
-                height: dockShape.tile
-                radius: 3
-                color: Qt.tint(root.pal.surface_container_high, Qt.alpha(root.pal.secondary, 0.45))
-            }
-            Rectangle {
-                width: dockShape.tile
-                height: dockShape.tile
-                radius: 3
-                color: Qt.tint(root.pal.surface_container_high, Qt.alpha(root.pal.tertiary, 0.45))
-            }
-
-            DockSep { visible: root._dockShowMusicPlayer }
+            DockSep { visible: dockShape.showMusic }
 
             Rectangle {
-                visible: root._dockShowMusicPlayer
+                visible: dockShape.showMusic
                 width: dockShape.isHorizontal ? (dockShape.tile * 2 + 4) : dockShape.tile
                 height: dockShape.isHorizontal ? dockShape.tile : (dockShape.tile * 2 + 4)
                 radius: 3.5
-                color: Qt.tint(root.pal.surface_container_high, Qt.alpha(root.pal.primary, 0.25))
+                color: Qt.tint(root.pal.surface_container_high, Qt.alpha(root.pal.primary, 0.28))
 
                 Rectangle {
                     x: 2
@@ -505,43 +432,16 @@ ClippingRectangle {
                     radius: 2
                     color: root.pal.primary
                 }
-
-                Rectangle {
-                    visible: dockShape.isHorizontal
-                    anchors {
-                        right: parent.right
-                        rightMargin: 3
-                        verticalCenter: parent.verticalCenter
-                    }
-                    width: dockShape.tile - 2
-                    height: 2.5
-                    radius: 1.25
-                    color: Qt.alpha(root.pal.on_surface, 0.6)
-                }
             }
 
-            DockSep { visible: root._dockShowTrash }
+            DockSep { visible: dockShape.showTrash }
 
             Rectangle {
-                visible: root._dockShowTrash
+                visible: dockShape.showTrash
                 width: dockShape.tile
                 height: dockShape.tile
-                radius: 3
-                color: Qt.alpha(root.pal.on_surface, 0.2)
-                border.width: 1
-                border.color: Qt.alpha(root.pal.outline, 0.5)
-
-                Rectangle {
-                    anchors {
-                        horizontalCenter: parent.horizontalCenter
-                        top: parent.top
-                        topMargin: 2.5
-                    }
-                    width: parent.width - 5
-                    height: 1.5
-                    radius: 0.75
-                    color: Qt.alpha(root.pal.on_surface, 0.7)
-                }
+                radius: 3.5
+                color: Qt.tint(root.pal.surface_container_high, Qt.alpha(root.pal.outline, 0.45))
             }
         }
     }

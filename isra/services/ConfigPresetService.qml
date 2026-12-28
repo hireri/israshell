@@ -18,47 +18,87 @@ Singleton {
     property var lastAppliedBackup: null
     readonly property bool canRevert: lastAppliedBackup !== null
     property string activePresetPath: ""
+    property bool activeModified: false
     property var _activeBaseline: null
+    property int nowTick: 0
 
-    readonly property bool activeModified: {
-        const _rev = Config.revision;
-        const _w = WallpaperService.currentWall;
-        const _d = WallpaperService.isDark;
-        const _s = WallpaperService.currentScheme;
-        const _i = WallpaperService.currentSourceIndex;
-        if (!root.activePresetPath || !root._activeBaseline)
-            return false;
-        const b = root._activeBaseline;
-        const scopes = b.scopes;
-        if (scopes.wallpaper && String(_w || "") !== String(b.wallpaper || ""))
-            return true;
-        if (scopes.theme) {
-            if (b.darkMode !== undefined && Boolean(_d) !== Boolean(b.darkMode))
-                return true;
-            if (b.colorScheme !== undefined && String(_s || "") !== String(b.colorScheme || ""))
-                return true;
-            if (b.sourceColorIndex !== undefined && Number(_i) !== Number(b.sourceColorIndex))
-                return true;
+    readonly property string _scriptPath: Quickshell.shellDir + "/scripts/presets.py"
+
+    property string _writePayload: ""
+    property var _pendingActive: null
+
+    FileView {
+        id: activeStateFile
+        path: Config.configDir + "/active-preset.json"
+        watchChanges: false
+        blockLoading: true
+        printErrors: false
+        Component.onCompleted: root._loadActiveState()
+    }
+
+    function _loadActiveState() {
+        try {
+            const raw = activeStateFile.text().trim();
+            if (!raw)
+                return;
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed.path === "string" && parsed.path !== "" && parsed.baseline) {
+                root.activePresetPath = parsed.path;
+                root._activeBaseline = parsed.baseline;
+                root._recomputeActiveModified();
+            }
+        } catch (e) {}
+    }
+
+    function _saveActiveState() {
+        if (root.activePresetPath && root._activeBaseline) {
+            activeStateFile.setText(JSON.stringify({
+                path: root.activePresetPath,
+                baseline: root._activeBaseline
+            }));
+        } else {
+            activeStateFile.setText("{}");
         }
-        const curPatch = PresetUtils.buildConfigPatch(_snapshotCurrentConfig(), scopes);
-        delete curPatch.darkMode;
-        delete curPatch.colorScheme;
-        delete curPatch.sourceColorIndex;
-        if (!(curPatch.clock && curPatch.clock.manualPos))
-            delete curPatch.clockPositions;
-        return JSON.stringify(curPatch) !== b.configJson;
+    }
+
+    Timer {
+        interval: 30000
+        running: true
+        repeat: true
+        onTriggered: root.nowTick++
+    }
+
+    Connections {
+        target: Config
+        function onUpdated() { root._recomputeActiveModified(); }
+    }
+
+    Connections {
+        target: WallpaperService
+        function onCurrentWallChanged() { root._recomputeActiveModified(); }
+        function onIsDarkChanged() { root._recomputeActiveModified(); }
+        function onCurrentSchemeChanged() { root._recomputeActiveModified(); }
+        function onCurrentSourceIndexChanged() { root._recomputeActiveModified(); }
+    }
+
+    function _stripThemeKeys(obj) {
+        delete obj.darkMode;
+        delete obj.colorScheme;
+        delete obj.sourceColorIndex;
+        return obj;
+    }
+
+    function _comparableConfigJson(configObj, scopes) {
+        const patch = _stripThemeKeys(PresetUtils.buildConfigPatch(configObj || {}, scopes));
+        if (!(patch.clock && patch.clock.manualPos))
+            delete patch.clockPositions;
+        return JSON.stringify(patch);
     }
 
     function _makeBaseline(configObj, scopes, wall, darkMode, colorScheme, sourceColorIndex) {
-        const patch = PresetUtils.buildConfigPatch(configObj || {}, scopes);
-        delete patch.darkMode;
-        delete patch.colorScheme;
-        delete patch.sourceColorIndex;
-        if (!(patch.clock && patch.clock.manualPos))
-            delete patch.clockPositions;
         return {
             scopes: scopes,
-            configJson: JSON.stringify(patch),
+            configJson: _comparableConfigJson(configObj, scopes),
             wallpaper: wall || "",
             darkMode: darkMode,
             colorScheme: colorScheme,
@@ -66,66 +106,39 @@ Singleton {
         };
     }
 
-    property var _writeQueue: []
-    property var _activeWrite: null
-    property bool _writeHadSuccess: false
-    property var _pendingApplyScopes: null
+    function _setActive(path, baseline) {
+        root.activePresetPath = path || "";
+        root._activeBaseline = baseline || null;
+        root._saveActiveState();
+        root._recomputeActiveModified();
+    }
 
-    readonly property string _listScript:
-        "import json, os, sys\n" +
-        "d = sys.argv[1]\n" +
-        "os.makedirs(d, exist_ok=True)\n" +
-        "out = []\n" +
-        "for fn in os.listdir(d):\n" +
-        "    if not fn.endswith('.json'): continue\n" +
-        "    p = os.path.join(d, fn)\n" +
-        "    if not os.path.isfile(p): continue\n" +
-        "    try:\n" +
-        "        st = os.stat(p)\n" +
-        "        with open(p, 'r', encoding='utf-8') as f:\n" +
-        "            raw = json.load(f)\n" +
-        "        wall = ''\n" +
-        "        if isinstance(raw, dict) and raw.get('_presetVersion') == 2:\n" +
-        "            meta = raw.get('meta')\n" +
-        "            if isinstance(meta, dict):\n" +
-        "                wall = meta.get('wallpaper') or ''\n" +
-        "        wall_exists = bool(wall and os.path.exists(wall))\n" +
-        "        out.append({'path': p, 'name': fn, 'mtime': st.st_mtime, 'raw': raw, 'wallExists': wall_exists})\n" +
-        "    except Exception:\n" +
-        "        pass\n" +
-        "out.sort(key=lambda x: x['mtime'], reverse=True)\n" +
-        "print(json.dumps(out))\n"
-
-    readonly property string _writeScript:
-        "import json, os, sys\n" +
-        "mode = sys.argv[1]\n" +
-        "target = sys.argv[2]\n" +
-        "stem = sys.argv[3] if len(sys.argv) > 3 else ''\n" +
-        "raw_line = sys.stdin.readline()\n" +
-        "data = json.loads(raw_line)\n" +
-        "if mode == 'new':\n" +
-        "    os.makedirs(target, exist_ok=True)\n" +
-        "    dest = os.path.join(target, stem + '.json')\n" +
-        "    n = 2\n" +
-        "    while os.path.exists(dest):\n" +
-        "        dest = os.path.join(target, f'{stem}-{n}.json')\n" +
-        "        n += 1\n" +
-        "else:\n" +
-        "    os.makedirs(os.path.dirname(target) or '.', exist_ok=True)\n" +
-        "    dest = target\n" +
-        "tmp = dest + '.tmp.' + str(os.getpid())\n" +
-        "with open(tmp, 'w', encoding='utf-8') as f:\n" +
-        "    json.dump(data, f, indent=2, ensure_ascii=False)\n" +
-        "    f.write('\\n')\n" +
-        "os.replace(tmp, dest)\n" +
-        "print(dest)\n"
-
-    property int nowTick: 0
-    Timer {
-        interval: 30000
-        running: true
-        repeat: true
-        onTriggered: root.nowTick++
+    function _recomputeActiveModified() {
+        const b = root._activeBaseline;
+        if (!root.activePresetPath || !b) {
+            root.activeModified = false;
+            return;
+        }
+        const scopes = b.scopes;
+        if (scopes.wallpaper && String(WallpaperService.currentWall || "") !== String(b.wallpaper || "")) {
+            root.activeModified = true;
+            return;
+        }
+        if (scopes.theme) {
+            if (b.darkMode !== undefined && Boolean(WallpaperService.isDark) !== Boolean(b.darkMode)) {
+                root.activeModified = true;
+                return;
+            }
+            if (b.colorScheme !== undefined && String(WallpaperService.currentScheme || "") !== String(b.colorScheme || "")) {
+                root.activeModified = true;
+                return;
+            }
+            if (b.sourceColorIndex !== undefined && Number(WallpaperService.currentSourceIndex) !== Number(b.sourceColorIndex)) {
+                root.activeModified = true;
+                return;
+            }
+        }
+        root.activeModified = _comparableConfigJson(_currentConfigShallow(), scopes) !== b.configJson;
     }
 
     function relativeTime(epochSeconds) {
@@ -142,63 +155,84 @@ Singleton {
     }
 
     function _findEntry(path) {
-        for (let i = 0; i < root.entries.length; i++) {
-            if (root.entries[i].path === path)
-                return root.entries[i];
-        }
-        return null;
+        return root.entries.find(e => e.path === path) || null;
     }
 
-    function _snapshotCurrentConfig() {
+    function _uniquePath(stem) {
+        const used = {};
+        for (let i = 0; i < root.entries.length; i++)
+            used[root.entries[i].path] = true;
+        let dest = root.presetsDir + "/" + stem + ".json";
+        for (let n = 2; used[dest]; n++)
+            dest = root.presetsDir + "/" + stem + "-" + n + ".json";
+        return dest;
+    }
+
+    function _currentConfigShallow() {
         const defs = Config.__defaults();
         const data = {};
         for (const key in defs)
             data[key] = Config[key];
-        return JSON.parse(JSON.stringify(data));
+        return data;
+    }
+
+    function _snapshotCurrentConfig() {
+        return JSON.parse(JSON.stringify(_currentConfigShallow()));
     }
 
     function _snapshotMd3Palette() {
         const md3 = Colors.md3;
         if (!md3)
             return null;
-        return {
-            primary: String(md3.primary || ""),
-            secondary: String(md3.secondary || ""),
-            tertiary: String(md3.tertiary || ""),
-            surface: String(md3.surface || ""),
-            surface_container: String(md3.surface_container || ""),
-            surface_container_high: String(md3.surface_container_high || ""),
-            on_surface: String(md3.on_surface || ""),
-            outline: String(md3.outline || "")
-        };
+        const out = {};
+        for (const k of PresetUtils.PALETTE_KEYS)
+            out[k] = String(md3[k] || "");
+        return out;
     }
 
-    function _serializeLine(obj) {
-        return JSON.stringify(obj)
-            .replace(/\u2028/g, "\\u2028")
-            .replace(/\u2029/g, "\\u2029") + "\n";
-    }
-
-    function _enqueueWrite(cmd, payload, activeBaseline) {
+    function _writePreset(destPath, payload, activeBaseline) {
+        if (root.busy)
+            return;
         root.busy = true;
         root.statusMessage = "";
         root.statusIsError = false;
-        root._writeQueue.push({
-            cmd: cmd,
-            stdinLine: _serializeLine(payload),
-            activeBaseline: activeBaseline || null
-        });
-        _pumpWrites();
-    }
-
-    function _pumpWrites() {
-        if (root._activeWrite !== null || root._writeQueue.length === 0)
-            return;
-        const job = root._writeQueue.shift();
-        root._activeWrite = job;
-        writeProc.command = job.cmd;
+        root._writePayload = JSON.stringify(payload)
+            .replace(/\u2028/g, "\\u2028")
+            .replace(/\u2029/g, "\\u2029") + "\n";
+        root._pendingActive = activeBaseline ? { path: destPath, baseline: activeBaseline } : null;
+        writeProc.command = ["python3", root._scriptPath, "write", destPath];
         writeProc.running = false;
         writeProc.running = true;
+    }
+
+    function _currentWallInfo(includeWallpaper) {
+        if (includeWallpaper === false)
+            return { wallpaper: "", wallpaperPreview: "" };
+        return {
+            wallpaper: WallpaperService.currentWall || "",
+            wallpaperPreview: WallpaperService.currentWallPreview || ""
+        };
+    }
+
+    function _saveCurrentTo(destPath, name, includeWallpaper, existingMeta) {
+        const wallInfo = _currentWallInfo(includeWallpaper);
+        const payload = PresetUtils.buildPresetPayload(
+            name,
+            _snapshotCurrentConfig(),
+            wallInfo,
+            _snapshotMd3Palette(),
+            existingMeta
+        );
+        const scopes = { layout: true, wallpaper: Boolean(wallInfo.wallpaper), theme: true, preferences: false };
+        const baseline = _makeBaseline(
+            payload.config,
+            scopes,
+            wallInfo.wallpaper,
+            WallpaperService.isDark,
+            WallpaperService.currentScheme,
+            WallpaperService.currentSourceIndex
+        );
+        _writePreset(destPath, payload, baseline);
     }
 
     function refresh() {
@@ -207,73 +241,25 @@ Singleton {
     }
 
     function savePreset(name, includeWallpaper) {
-        const trimmed = (name !== undefined && name !== null) ? String(name).trim() : "";
+        const trimmed = String(name ?? "").trim();
         const presetName = trimmed || ("Preset " + Qt.formatDateTime(new Date(), "yyyy-MM-dd HH:mm:ss"));
-        const withWall = includeWallpaper !== false;
-        const wallInfo = withWall
-            ? {
-                wallpaper: WallpaperService.currentWall || "",
-                wallpaperPreview: WallpaperService.currentWallPreview || ""
-            }
-            : { wallpaper: "", wallpaperPreview: "" };
-
-        const payload = PresetUtils.buildPresetPayload(
-            presetName,
-            _snapshotCurrentConfig(),
-            wallInfo,
-            _snapshotMd3Palette(),
-            null
-        );
-        const stem = PresetUtils.slugifyFilename(presetName);
-        const fullScopes = { layout: true, wallpaper: Boolean(wallInfo.wallpaper), theme: true, preferences: false };
-        const baseline = root._makeBaseline(
-            payload.config,
-            fullScopes,
-            wallInfo.wallpaper,
-            WallpaperService.isDark,
-            WallpaperService.currentScheme,
-            WallpaperService.currentSourceIndex
-        );
-        _enqueueWrite(["python3", "-c", root._writeScript, "new", root.presetsDir, stem], payload, baseline);
+        const dest = _uniquePath(PresetUtils.slugifyFilename(presetName));
+        _saveCurrentTo(dest, presetName, includeWallpaper, null);
     }
 
     function overwritePreset(path, name) {
         if (!path)
             return;
         const entry = _findEntry(path);
-        const trimmed = (name !== undefined && name !== null) ? String(name).trim() : "";
-        const targetName = trimmed || (entry ? entry.name : ("Preset " + Qt.formatDateTime(new Date(), "yyyy-MM-dd HH:mm:ss")));
-        const existingMeta = entry ? { createdAt: entry.createdAt } : null;
-        const wallInfo = {
-            wallpaper: WallpaperService.currentWall || "",
-            wallpaperPreview: WallpaperService.currentWallPreview || ""
-        };
-        const payload = PresetUtils.buildPresetPayload(
-            targetName,
-            _snapshotCurrentConfig(),
-            wallInfo,
-            _snapshotMd3Palette(),
-            existingMeta
-        );
-        _enqueueWrite(["python3", "-c", root._writeScript, "overwrite", path], payload);
-        root.activePresetPath = path;
-        const fullScopes = { layout: true, wallpaper: Boolean(wallInfo.wallpaper), theme: true, preferences: false };
-        root._activeBaseline = root._makeBaseline(
-            payload.config,
-            fullScopes,
-            wallInfo.wallpaper,
-            WallpaperService.isDark,
-            WallpaperService.currentScheme,
-            WallpaperService.currentSourceIndex
-        );
+        const targetName = String(name ?? "").trim()
+            || (entry ? entry.name : ("Preset " + Qt.formatDateTime(new Date(), "yyyy-MM-dd HH:mm:ss")));
+        _saveCurrentTo(path, targetName, true, entry ? { createdAt: entry.createdAt } : null);
     }
 
     function renamePreset(path, newName) {
-        const trimmed = (newName !== undefined && newName !== null) ? String(newName).trim() : "";
-        if (!path || !trimmed)
-            return;
-        const entry = _findEntry(path);
-        if (!entry)
+        const trimmed = String(newName ?? "").trim();
+        const entry = path ? _findEntry(path) : null;
+        if (!entry || !trimmed)
             return;
         const payload = PresetUtils.buildPresetPayload(
             trimmed,
@@ -282,13 +268,11 @@ Singleton {
             entry.palette,
             { createdAt: entry.createdAt }
         );
-        _enqueueWrite(["python3", "-c", root._writeScript, "overwrite", path], payload);
+        _writePreset(path, payload, null);
     }
 
     function duplicatePreset(path) {
-        if (!path)
-            return;
-        const entry = _findEntry(path);
+        const entry = path ? _findEntry(path) : null;
         if (!entry)
             return;
         const copyName = entry.name + " (Copy)";
@@ -299,37 +283,37 @@ Singleton {
             entry.palette,
             null
         );
-        const stem = PresetUtils.slugifyFilename(copyName);
-        _enqueueWrite(["python3", "-c", root._writeScript, "new", root.presetsDir, stem], payload);
+        _writePreset(_uniquePath(PresetUtils.slugifyFilename(copyName)), payload, null);
     }
 
     function deletePreset(path) {
         if (!path)
             return;
-        if (root.activePresetPath === path) {
-            root.activePresetPath = "";
-            root._activeBaseline = null;
-        }
+        if (root.activePresetPath === path)
+            _setActive("", null);
         deleteProc.command = ["rm", "-f", path];
         deleteProc.running = false;
         deleteProc.running = true;
     }
 
-    function _normalizeScopes(scopes) {
-        if (!scopes)
-            return { layout: true, wallpaper: true, theme: true, preferences: false };
-        return {
-            layout: Boolean(scopes.layout),
-            wallpaper: Boolean(scopes.wallpaper),
-            theme: Boolean(scopes.theme),
-            preferences: Boolean(scopes.preferences)
-        };
-    }
+    function applyPreset(path, scopes) {
+        root.statusMessage = "";
+        root.statusIsError = false;
+        const entry = path ? _findEntry(path) : null;
+        if (!entry)
+            return;
 
-    function _applyEntry(entry, scopes) {
-        const effectiveScopes = _normalizeScopes(scopes);
+        const effectiveScopes = scopes
+            ? {
+                layout: Boolean(scopes.layout),
+                wallpaper: Boolean(scopes.wallpaper),
+                theme: Boolean(scopes.theme),
+                preferences: Boolean(scopes.preferences)
+            }
+            : { layout: true, wallpaper: true, theme: true, preferences: false };
 
-        root.lastAppliedBackup = {
+        root.lastAppliedBackup = null;
+        const before = {
             config: _snapshotCurrentConfig(),
             wallpaper: WallpaperService.currentWall || "",
             darkMode: WallpaperService.isDark,
@@ -339,75 +323,46 @@ Singleton {
             previousActivePath: root.activePresetPath,
             previousBaseline: root._activeBaseline
         };
-        root.activePresetPath = entry.path || "";
 
         const patch = PresetUtils.buildConfigPatch(entry.config, effectiveScopes);
         const applyAppearance = effectiveScopes.wallpaper || effectiveScopes.theme;
 
-        let themeDark = undefined;
-        let themeScheme = undefined;
-        let themeSourceIdx = undefined;
+        const themeDark = effectiveScopes.theme && "darkMode" in patch ? patch.darkMode : undefined;
+        const themeScheme = effectiveScopes.theme && "colorScheme" in patch ? patch.colorScheme : undefined;
+        const themeSourceIdx = effectiveScopes.theme && "sourceColorIndex" in patch ? patch.sourceColorIndex : undefined;
+        if (effectiveScopes.theme)
+            _stripThemeKeys(patch);
 
-        if (effectiveScopes.theme) {
-            if ("darkMode" in patch) {
-                themeDark = patch.darkMode;
-                delete patch.darkMode;
-            }
-            if ("colorScheme" in patch) {
-                themeScheme = patch.colorScheme;
-                delete patch.colorScheme;
-            }
-            if ("sourceColorIndex" in patch) {
-                themeSourceIdx = patch.sourceColorIndex;
-                delete patch.sourceColorIndex;
-            }
-        }
+        const applyWall = (effectiveScopes.wallpaper && entry.wallpaper && entry.wallExists) ? entry.wallpaper : "";
+        const targetWall = applyWall || (WallpaperService.currentWall || "");
 
-        const targetWall = (effectiveScopes.wallpaper && entry.wallpaper && entry.wallExists)
-            ? entry.wallpaper
-            : (WallpaperService.currentWall || "");
+        if (applyAppearance)
+            WallpaperService.applyPresetAppearance(applyWall, themeDark, themeScheme, themeSourceIdx, patch);
+        else if (Object.keys(patch).length > 0)
+            Config.update(patch);
 
-        if (Object.keys(patch).length > 0) {
-            if (applyAppearance)
-                WallpaperService._suppressClockPosition = true;
-            try {
-                Config.update(patch);
-            } finally {
-                if (applyAppearance)
-                    WallpaperService._suppressClockPosition = false;
-            }
-        }
+        root.lastAppliedBackup = {
+            config: PresetUtils.pickChanged(before.config, _snapshotCurrentConfig()),
+            wallpaper: before.wallpaper !== targetWall ? before.wallpaper : "",
+            darkMode: before.darkMode !== WallpaperService.isDark ? before.darkMode : undefined,
+            colorScheme: before.colorScheme !== WallpaperService.currentScheme ? before.colorScheme : undefined,
+            sourceColorIndex: before.sourceColorIndex !== WallpaperService.currentSourceIndex ? before.sourceColorIndex : undefined,
+            presetName: before.presetName,
+            previousActivePath: before.previousActivePath,
+            previousBaseline: before.previousBaseline
+        };
 
-        root._activeBaseline = root._makeBaseline(
-            _snapshotCurrentConfig(),
-            effectiveScopes,
-            targetWall,
-            themeDark !== undefined ? themeDark : WallpaperService.isDark,
-            themeScheme !== undefined ? themeScheme : WallpaperService.currentScheme,
-            themeSourceIdx !== undefined ? themeSourceIdx : WallpaperService.currentSourceIndex
+        _setActive(
+            entry.path,
+            _makeBaseline(
+                _snapshotCurrentConfig(),
+                effectiveScopes,
+                targetWall,
+                themeDark !== undefined ? themeDark : WallpaperService.isDark,
+                themeScheme !== undefined ? themeScheme : WallpaperService.currentScheme,
+                themeSourceIdx !== undefined ? themeSourceIdx : WallpaperService.currentSourceIndex
+            )
         );
-
-        if (applyAppearance) {
-            const applyWall = (effectiveScopes.wallpaper && entry.wallpaper && entry.wallExists)
-                ? entry.wallpaper
-                : "";
-            WallpaperService.applyPresetAppearance(applyWall, themeDark, themeScheme, themeSourceIdx);
-        }
-    }
-
-    function applyPreset(path, scopes) {
-        root.statusMessage = "";
-        root.statusIsError = false;
-        if (!path)
-            return;
-        const entry = _findEntry(path);
-        if (entry) {
-            _applyEntry(entry, scopes);
-            return;
-        }
-        root._pendingApplyScopes = scopes || null;
-        readFileView.path = "";
-        readFileView.path = path;
     }
 
     function dismissRevert() {
@@ -415,86 +370,41 @@ Singleton {
     }
 
     function revertLastApply() {
-        if (!root.lastAppliedBackup)
-            return;
         const backup = root.lastAppliedBackup;
+        if (!backup)
+            return;
         root.lastAppliedBackup = null;
-        root.activePresetPath = backup.previousActivePath || "";
-        root._activeBaseline = backup.previousBaseline || null;
         root.statusMessage = "";
         root.statusIsError = false;
 
-        const restoreConfig = Object.assign({}, backup.config || {});
-        delete restoreConfig.darkMode;
-        delete restoreConfig.colorScheme;
-        delete restoreConfig.sourceColorIndex;
-
-        if (Object.keys(restoreConfig).length > 0) {
-            WallpaperService._suppressClockPosition = true;
-            try {
-                Config.update(restoreConfig);
-            } finally {
-                WallpaperService._suppressClockPosition = false;
-            }
-        }
+        const restoreConfig = _stripThemeKeys(Object.assign({}, backup.config || {}));
 
         WallpaperService.applyPresetAppearance(
             backup.wallpaper || "",
             backup.darkMode,
             backup.colorScheme,
-            backup.sourceColorIndex
+            backup.sourceColorIndex,
+            restoreConfig
         );
+        _setActive(backup.previousActivePath, backup.previousBaseline);
     }
-
-    property var _pendingSavedBaseline: null
 
     Process {
         id: writeProc
         stdinEnabled: true
         running: false
-        stdout: StdioCollector {
-            id: writeStdout
-            onStreamFinished: {
-                const p = String(text || "").trim();
-                if (p && root._pendingSavedBaseline) {
-                    root.activePresetPath = p;
-                    root._activeBaseline = root._pendingSavedBaseline;
-                    root._pendingSavedBaseline = null;
-                }
-            }
-        }
-        onStarted: {
-            if (root._activeWrite && root._activeWrite.stdinLine !== undefined)
-                writeProc.write(root._activeWrite.stdinLine);
-        }
+        onStarted: writeProc.write(root._writePayload)
         onExited: (code, _) => {
-            const finishedJob = root._activeWrite;
-            root._activeWrite = null;
+            const pending = root._pendingActive;
+            root._pendingActive = null;
+            root.busy = false;
             if (code === 0) {
-                root._writeHadSuccess = true;
-                if (finishedJob && finishedJob.activeBaseline) {
-                    const writtenPath = String(writeStdout.text || "").trim();
-                    if (writtenPath) {
-                        root.activePresetPath = writtenPath;
-                        root._activeBaseline = finishedJob.activeBaseline;
-                        root._pendingSavedBaseline = null;
-                    } else {
-                        root._pendingSavedBaseline = finishedJob.activeBaseline;
-                    }
-                }
+                if (pending)
+                    root._setActive(pending.path, pending.baseline);
+                root.refresh();
             } else {
-                root._pendingSavedBaseline = null;
                 root.statusMessage = Localization.t("configPresetService.save_failed_exit").arg(code);
                 root.statusIsError = true;
-            }
-            if (root._writeQueue.length > 0) {
-                root._pumpWrites();
-            } else {
-                root.busy = false;
-                if (root._writeHadSuccess) {
-                    root._writeHadSuccess = false;
-                    root.refresh();
-                }
             }
         }
     }
@@ -510,7 +420,7 @@ Singleton {
 
     Process {
         id: listProc
-        command: ["python3", "-c", root._listScript, root.presetsDir]
+        command: ["python3", root._scriptPath, "list", root.presetsDir]
         running: false
         stdout: StdioCollector {
             onStreamFinished: {
@@ -519,55 +429,20 @@ Singleton {
                     const list = [];
                     for (let i = 0; i < items.length; i++) {
                         const item = items[i];
-                        const entry = PresetUtils.parsePreset(item.raw, {
-                            path: item.path,
-                            name: item.name,
-                            mtime: item.mtime,
-                            wallExists: item.wallExists
-                        });
+                        const entry = PresetUtils.parsePreset(item.raw, item);
                         if (entry)
                             list.push(entry);
                     }
                     list.sort((a, b) => b.mtime - a.mtime);
                     root.entries = list;
+                    if (root.activePresetPath !== "" && !list.some(e => e.path === root.activePresetPath))
+                        root._setActive("", null);
+                    else
+                        root._recomputeActiveModified();
                 } catch (e) {
                     console.log("[ConfigPresetService] list parse error:", e);
                 }
             }
-        }
-    }
-
-    FileView {
-        id: readFileView
-        path: ""
-        blockLoading: true
-        onLoaded: {
-            if (readFileView.path === "")
-                return;
-            const scopes = root._pendingApplyScopes;
-            root._pendingApplyScopes = null;
-            try {
-                const fileName = readFileView.path.replace(/^.*\//, "");
-                const entry = PresetUtils.parsePreset(readFileView.text(), {
-                    path: readFileView.path,
-                    name: fileName,
-                    mtime: 0,
-                    wallExists: false
-                });
-                if (!entry)
-                    throw new Error("Invalid preset JSON");
-                root._applyEntry(entry, scopes);
-            } catch (e) {
-                root.statusMessage = Localization.t("configPresetService.apply_failed_could_not_parse");
-                root.statusIsError = true;
-                console.log("[ConfigPresetService] apply parse error:", e);
-            }
-        }
-        onLoadFailed: error => {
-            root._pendingApplyScopes = null;
-            root.statusMessage = Localization.t("configPresetService.could_not_read_preset_file");
-            root.statusIsError = true;
-            console.log("[ConfigPresetService] apply load error:", error);
         }
     }
 
