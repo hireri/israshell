@@ -935,13 +935,26 @@ PageBase {
             Layout.fillWidth: true
 
             SettingSwitch {
-                isLast: true
+                isLast: SystemInfo.compositor !== "hyprland"
                 label: Localization.t("systemPage.instant_capture")
                 sublabel: Localization.t("systemPage.instant_capture_sub")
                 checked: Config.screencap.instantCapture
                 onToggled: v => Config.update({
                         screencap: Object.assign({}, Config.screencap, {
                             instantCapture: v
+                        })
+                    })
+            }
+
+            SettingSwitch {
+                visible: SystemInfo.compositor === "hyprland"
+                isLast: true
+                label: Localization.t("systemPage.toplevel_window_mode_only")
+                sublabel: Localization.t("systemPage.toplevel_window_mode_only_sub")
+                checked: Config.screencap.toplevelWindowModeOnly ?? false
+                onToggled: v => Config.update({
+                        screencap: Object.assign({}, Config.screencap, {
+                            toplevelWindowModeOnly: v
                         })
                     })
             }

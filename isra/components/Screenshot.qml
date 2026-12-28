@@ -175,7 +175,10 @@ Item {
         id: captureDelay
         interval: 150
         repeat: false
-        onTriggered: captureProc.running = true
+        onTriggered: {
+            captureProc.running = false;
+            captureProc.running = true;
+        }
     }
 
     property var _geomCmd: []
@@ -286,6 +289,7 @@ Item {
     }
 
     readonly property bool useGrimCapture: SystemInfo.compositor === "niri"
+    readonly property bool useToplevelCapture: root.activeTool === "screenshot" && !root.useGrimCapture && (!(Config.screencap.toplevelWindowModeOnly ?? false) || root.forcedAction === "window")
     property var _grimPaths: ({})
     property var _readyScreens: ({})
     property bool _forceBackingReady: false
@@ -389,7 +393,25 @@ Item {
         const scr = Quickshell.screens.find(s => x >= s.x && y >= s.y && x + w <= s.x + s.width && y + h <= s.y + s.height);
         if (!scr || !uiLoader.item)
             return false;
-        return uiLoader.item.shoot(scr, { x: x, y: y, w: w, h: h });
+        let hit = null;
+        if (root.useToplevelCapture) {
+            const rects = root.effectiveClientRects;
+            for (let i = rects.length - 1; i >= 0; i--) {
+                const r = rects[i];
+                if (r.toplevel && r.address && r.win && r.x === x && r.y === y && r.w === w && r.h === h) {
+                    hit = r;
+                    break;
+                }
+            }
+        }
+        return uiLoader.item.shoot(scr, {
+            x: x,
+            y: y,
+            w: w,
+            h: h,
+            address: hit?.address ?? "",
+            win: hit?.win ?? null
+        });
     }
 
     function _shotRendered(path) {
@@ -420,6 +442,7 @@ Item {
                 Quickshell.execDetached(["rm", "-f", convertProc.dst]);
                 captureProc.command = root._geomCmd;
             }
+            captureProc.running = false;
             captureProc.running = true;
         }
     }
@@ -497,6 +520,9 @@ Item {
                         h: y2 - y1,
                         title: r.title ?? "",
                         appId: r.appId ?? "",
+                        address: r.address ?? "",
+                        toplevel: r.toplevel ?? null,
+                        win: { x: r.x, y: r.y, w: r.w, h: r.h }
                     });
                 }
             }
@@ -1260,17 +1286,91 @@ Item {
                         }
                         readonly property var backgroundItem: backgroundViewLoader.item
 
+                        readonly property var winSnapMap: {
+                            if (!root.useToplevelCapture)
+                                return ({});
+                            const m = {};
+                            const rects = root.effectiveClientRects;
+                            const seenToplevels = [];
+                            for (let i = rects.length - 1; i >= 0; i--) {
+                                const r = rects[i];
+                                if (!r.toplevel || !r.address || !r.win)
+                                    continue;
+                                if (r.win.x < overlay.monX || r.win.y < overlay.monY
+                                        || r.win.x + r.win.w > overlay.monX + overlay.width
+                                        || r.win.y + r.win.h > overlay.monY + overlay.height)
+                                    continue;
+                                if (seenToplevels.includes(r.toplevel))
+                                    continue;
+                                seenToplevels.push(r.toplevel);
+                                m[r.address] = r;
+                            }
+                            return m;
+                        }
+                        readonly property var winSnapAddresses: Object.keys(overlay.winSnapMap)
+
                         property var shotJob: null
+                        property bool shootingToplevel: false
+
+                        function _findWinSnap(address) {
+                            if (!address)
+                                return null;
+                            for (let i = 0; i < winSnaps.count; i++) {
+                                const item = winSnaps.itemAt(i);
+                                if (item && item.modelData === address)
+                                    return item;
+                            }
+                            return null;
+                        }
+
                         function startShot(job) {
                             shotJob = job;
+                            shootingToplevel = false;
+                            const snap = _findWinSnap(job.address);
+                            if (snap && !snap.hasContent) {
+                                toplevelWaitTimer.restart();
+                                return;
+                            }
                             renderShot();
                         }
+
+                        Timer {
+                            id: toplevelWaitTimer
+                            interval: 200
+                            repeat: false
+                            onTriggered: overlay.renderShot()
+                        }
+
                         function renderShot() {
+                            toplevelWaitTimer.stop();
                             const j = shotJob;
                             if (!j || j.rendering)
                                 return;
                             j.rendering = true;
-                            const r = j;
+
+                            const snap = _findWinSnap(j.address);
+                            const useToplevel = !!(snap && snap.hasContent && j.win);
+                            const hasMarkup = sessionRoot.doc.shapes.length > 0;
+
+                            if (useToplevel && !hasMarkup) {
+                                const size = (snap.sourceSize.width > 0 && snap.sourceSize.height > 0)
+                                    ? snap.sourceSize
+                                    : Qt.size(Math.round(j.win.w * modelData.devicePixelRatio), Math.round(j.win.h * modelData.devicePixelRatio));
+                                Qt.callLater(() => {
+                                    if (!snap.grabToImage(res => {
+                                            const path = `/tmp/qs-screenshot-${Date.now()}.tif`;
+                                            if (res.saveToFile(path))
+                                                root._shotRendered(path);
+                                            else
+                                                captureDelay.start();
+                                        }, size))
+                                        captureDelay.start();
+                                });
+                                return;
+                            }
+
+                            shootingToplevel = useToplevel;
+                            const r = useToplevel ? j.win : j;
                             cropSrc.sourceRect = Qt.rect(r.x - monX, r.y - monY, r.w, r.h);
                             cropBox.width = r.w;
                             cropBox.height = r.h;
@@ -1458,10 +1558,36 @@ Item {
                         Item {
                             id: shotLayer
                             anchors.fill: parent
+                            Repeater {
+                                id: winSnaps
+                                model: ScriptModel {
+                                    values: overlay.winSnapAddresses
+                                }
+
+                                ScreencopyView {
+                                    id: winSnap
+                                    required property string modelData
+                                    readonly property var rect: overlay.winSnapMap[modelData] ?? null
+                                    readonly property bool isShotTarget: overlay.shootingToplevel && overlay.shotJob?.address === modelData
+                                    captureSource: rect?.toplevel ?? null
+                                    live: false
+                                    x: rect ? rect.win.x - overlay.monX : 0
+                                    y: rect ? rect.win.y - overlay.monY : 0
+                                    width: rect ? rect.win.w : 0
+                                    height: rect ? rect.win.h : 0
+                                    z: isShotTarget ? -0.5 : -2
+                                    visible: rect !== null && (!overlay.shootingToplevel || isShotTarget)
+                                    onHasContentChanged: {
+                                        if (hasContent && overlay.shotJob && !overlay.shotJob.rendering && overlay.shotJob.address === modelData)
+                                            overlay.renderShot();
+                                    }
+                                }
+                            }
                             Loader {
                                 id: backgroundViewLoader
                                 anchors.fill: parent
                                 visible: root.activeTool !== "record"
+                                opacity: overlay.shootingToplevel ? 0 : 1
                                 z: -1
                                 sourceComponent: root.useGrimCapture ? grimImageComp : screencopyViewComp
 
