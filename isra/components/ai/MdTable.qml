@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import qs.style
+import qs.components
 
 Item {
     id: root
@@ -53,6 +54,7 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         flickableDirection: Flickable.HorizontalFlick
         clip: true
+        ScrollFade { fade: 18 }
 
         GridLayout {
             id: grid

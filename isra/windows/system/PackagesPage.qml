@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import Quickshell.Io
 import qs.style
 import qs.services
+import qs.components
 import qs.windows
 import qs.windows.components
 import "format.js" as Fmt
@@ -131,6 +132,7 @@ PageBase {
                 clip: true
                 model: page.news
                 boundsBehavior: Flickable.StopAtBounds
+                ScrollFade {}
 
                 delegate: NewsCard {
                     id: card

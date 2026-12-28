@@ -165,6 +165,7 @@ FloatingWindow {
                     ScrollBar.vertical: ScrollBar {
                         policy: ScrollBar.AlwaysOff
                     }
+                    ScrollFade {}
 
                     ColumnLayout {
                         id: sidebarContent

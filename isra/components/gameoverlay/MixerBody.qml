@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import Quickshell.Services.Pipewire
 import qs.services
 import qs.style
+import qs.components
 import qs.windows.components
 
 Item {
@@ -27,6 +28,7 @@ Item {
         contentHeight: column.implicitHeight
         clip: true
         boundsBehavior: Flickable.StopAtBounds
+        ScrollFade { fade: 18 }
 
         ColumnLayout {
             id: column

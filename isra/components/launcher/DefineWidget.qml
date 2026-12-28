@@ -357,6 +357,7 @@ Item {
             contentHeight: contentCol.implicitHeight
             clip: true
             boundsBehavior: Flickable.StopAtBounds
+            ScrollFade { fade: 18 }
 
             ColumnLayout {
                 id: contentCol

@@ -3,6 +3,7 @@ import Quickshell.Widgets
 import QtQuick.Controls.Basic
 import qs.style
 import qs.icons
+import qs.components
 
 Control {
     id: combo
@@ -381,6 +382,7 @@ Control {
                 clip: true
                 cacheBuffer: 100
                 visible: combo.filteredOptions.length > 0
+                ScrollFade { fade: 18 }
 
                 property bool isScrolling: false
                 Timer {

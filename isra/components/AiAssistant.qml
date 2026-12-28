@@ -314,6 +314,7 @@ Item {
                     ScrollBar.vertical: ScrollBar {
                         policy: ScrollBar.AlwaysOff
                     }
+                    ScrollFade {}
 
                     Behavior on opacity {
                         NumberAnimation {

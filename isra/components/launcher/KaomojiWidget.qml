@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import qs.style
+import qs.components
 
 Item {
     id: root
@@ -119,6 +120,7 @@ Item {
             contentHeight: contentCol.implicitHeight
             clip: true
             boundsBehavior: Flickable.StopAtBounds
+            ScrollFade { fade: 18 }
 
             Column {
                 id: contentCol

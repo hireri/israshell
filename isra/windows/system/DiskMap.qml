@@ -286,6 +286,7 @@ Panel {
                 model: root.list
                 spacing: 2
                 boundsBehavior: Flickable.StopAtBounds
+                ScrollFade { fade: 18 }
 
                 ScrollBar.vertical: ScrollBar {
                     policy: kids.contentHeight > kids.height ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded

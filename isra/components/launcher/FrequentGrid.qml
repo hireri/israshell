@@ -27,6 +27,7 @@ Item {
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         model: root.apps
+        ScrollFade { fade: 18 }
 
         WheelHandler {
             acceptedDevices: PointerDevice.Mouse

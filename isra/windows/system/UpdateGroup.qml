@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
 import qs.style
+import qs.components
 import "format.js" as Fmt
 
 Rectangle {
@@ -63,6 +64,7 @@ Rectangle {
             clip: true
             model: root.items
             boundsBehavior: Flickable.StopAtBounds
+            ScrollFade { fade: 18 }
 
             ScrollBar.vertical: ScrollBar {
                 policy: view.contentHeight > view.height ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded

@@ -897,6 +897,7 @@ Item {
                         clip: true
                         boundsBehavior: Flickable.StopAtBounds
                         flickableDirection: Flickable.VerticalFlick
+                        ScrollFade { fade: 14 }
 
                         Flow {
                             id: chipFlow

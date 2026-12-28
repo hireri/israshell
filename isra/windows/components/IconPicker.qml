@@ -4,6 +4,7 @@ import Qt.labs.folderlistmodel
 import Quickshell
 import qs.style
 import qs.icons
+import qs.components
 
 Item {
     id: root
@@ -79,6 +80,7 @@ Item {
         cellWidth: Math.floor(width / Math.max(1, Math.floor(width / root.cell)))
         cellHeight: root.cell
         model: dir
+        ScrollFade { fade: 18 }
 
         delegate: Item {
             id: cellItem

@@ -683,6 +683,7 @@ Item {
                         ScrollBar.vertical: ScrollBar {
                             policy: ScrollBar.AlwaysOff
                         }
+                        ScrollFade { fade: 20 }
 
                         Column {
                             id: notifCol
@@ -724,6 +725,7 @@ Item {
                         Behavior on opacity {
                             NumberAnimation { duration: 150 }
                         }
+                        ScrollFade { fade: 20 }
 
                         Column {
                             id: historyCol
@@ -761,6 +763,7 @@ Item {
                         Behavior on opacity {
                             NumberAnimation { duration: 150 }
                         }
+                        ScrollFade { fade: 20 }
 
                         QsRemovedTray {
                             id: removedTray

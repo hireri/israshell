@@ -130,6 +130,7 @@ Item {
         model: root._built.rows
         boundsBehavior: Flickable.DragAndOvershootBounds
         onMovementStarted: root._picked = ""
+        ScrollFade { fade: 20 }
 
         Rectangle {
             id: cursor

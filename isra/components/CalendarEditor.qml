@@ -210,6 +210,7 @@ FocusScope {
         flickDeceleration: 4000
         maximumFlickVelocity: 2200
         boundsBehavior: Flickable.DragAndOvershootBounds
+        ScrollFade { fade: 18 }
 
         Column {
             id: column

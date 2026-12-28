@@ -151,6 +151,7 @@ Item {
             flickDeceleration: 4000
             maximumFlickVelocity: 2200
             boundsBehavior: Flickable.DragAndOvershootBounds
+            ScrollFade { fade: 18 }
 
             WheelHandler {
                 acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad

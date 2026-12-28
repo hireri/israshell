@@ -541,6 +541,7 @@ Item {
                 contentHeight: inputField.contentHeight
                 boundsBehavior: Flickable.StopAtBounds
                 clip: true
+                ScrollFade { fade: 14 }
 
                 function ensureCursorVisible(): void {
                     const r = inputField.cursorRectangle;

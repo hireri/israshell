@@ -115,6 +115,7 @@ Item {
             cellHeight: panel.cellH
             interactive: false
             clip: true
+            ScrollFade {}
             model: root.entries
             currentIndex: root.index
             onCurrentIndexChanged: positionViewAtIndex(currentIndex, GridView.Contain)

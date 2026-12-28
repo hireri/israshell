@@ -425,6 +425,7 @@ Item {
                 ScrollBar.vertical: ScrollBar {
                     policy: ScrollBar.AsNeeded
                 }
+                ScrollFade {}
 
                 ColumnLayout {
                     id: railContent
@@ -698,6 +699,7 @@ Item {
 
                     cacheBuffer: 200
                     flickableDirection: Flickable.VerticalFlick
+                    ScrollFade {}
                     boundsBehavior: Flickable.DragOverBounds
                     pixelAligned: true
                     reuseItems: true

@@ -601,6 +601,7 @@ Item {
                 clip: true
                 model: cardModel
                 cacheBuffer: 200
+                ScrollFade { fade: 20 }
 
                 NumberAnimation {
                     id: scrollAnimation

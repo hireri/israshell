@@ -185,7 +185,7 @@ Item {
         radius: root.cardR
         border.width: 1
         border.color: Qt.alpha(Colors.md3.on_surface, 0.3)
-        layer.enabled: true
+        layer.enabled: root.visible
         transformOrigin: root._originRight ? Item.TopRight : Item.TopLeft
 
         Rectangle {
@@ -210,6 +210,7 @@ Item {
             contentHeight: contentLoader.item?.implicitHeight ?? 0
             interactive: contentHeight > height
             boundsBehavior: Flickable.StopAtBounds
+            ScrollFade { fade: 18 }
 
             Loader {
                 id: contentLoader

@@ -266,6 +266,7 @@ Item {
         flickDeceleration: 4000
         maximumFlickVelocity: 2200
         boundsBehavior: Flickable.DragAndOvershootBounds
+        ScrollFade { fade: 20 }
 
         header: Item {
             height: 6

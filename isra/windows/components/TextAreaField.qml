@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import qs.style
+import qs.components
 
 Rectangle {
     id: root
@@ -35,6 +36,7 @@ Rectangle {
         ScrollBar.vertical: ScrollBar {
             policy: ScrollBar.AsNeeded
         }
+        ScrollFade { fade: 14 }
 
         TextArea {
             id: field

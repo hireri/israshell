@@ -127,6 +127,7 @@ FloatingWindow {
                     contentHeight: sidebarContent.implicitHeight
                     clip: true
                     ScrollBar.vertical: ScrollBar { policy: ScrollBar.AlwaysOff }
+                    ScrollFade {}
 
                     ColumnLayout {
                         id: sidebarContent

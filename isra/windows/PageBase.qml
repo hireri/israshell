@@ -4,6 +4,7 @@ import QtQuick.Controls.Basic
 import Quickshell
 
 import qs.style
+import qs.components
 
 Item {
     id: root
@@ -50,6 +51,8 @@ Item {
 
         flickDeceleration: 4000
         maximumFlickVelocity: 2200
+
+        ScrollFade {}
 
         WheelHandler {
             onWheel: event => {
