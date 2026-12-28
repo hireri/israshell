@@ -1,7 +1,6 @@
 import QtQuick
 import Quickshell
 import QtQuick.Shapes
-import QtQuick.Effects
 import Quickshell.Io
 import "MaterialIconCache.js" as IconCache
 
@@ -24,7 +23,6 @@ Item {
 
     property bool _hasOutline: _outlinePaths.length > 0
     property bool _hasFilled: _filledPaths.length > 0
-    property real _diagonal: Math.sqrt(root.width * root.width + root.height * root.height)
 
     property real _progress: {
         if (root._hasOutline && !root._hasFilled) return 0;
@@ -36,7 +34,7 @@ Item {
         enabled: transitionType !== "none"
         NumberAnimation {
             duration: root.transitionDuration
-            easing.type: Easing.InOutQuad
+            easing.type: root.transitionType === "circle" ? Easing.OutCubic : Easing.InOutQuad
         }
     }
 
@@ -120,7 +118,16 @@ Item {
             return Math.round(val);
         }
 
-        opacity: (transitionType === "circle" || transitionType === "crossfade-scale") ? (1 - root._progress) : 1
+        layer.enabled: transitionType === "circle" && root._progress > 0 && root._progress < 1
+        layer.smooth: true
+        layer.effect: ShaderEffect {
+            property real progress: root._progress
+            property real invert: 1.0
+            property real pxSize: root.width
+            fragmentShader: Qt.resolvedUrl("../shaders/circleWipe.frag.qsb")
+        }
+
+        opacity: transitionType === "crossfade-scale" ? (1 - root._progress) : 1
         scale: transitionType === "crossfade-scale" ? (1.0 - 0.2 * root._progress) : 1.0
         transformOrigin: Item.Center
 
@@ -194,11 +201,12 @@ Item {
         clip: transitionType !== "circle" && transitionType !== "crossfade-scale" && transitionType !== "none"
         
         layer.enabled: transitionType === "circle" && root._progress > 0 && root._progress < 1
-        layer.samples: 4
         layer.smooth: true
-        layer.effect: MultiEffect {
-            maskEnabled: true
-            maskSource: circleMaskLoader.item
+        layer.effect: ShaderEffect {
+            property real progress: root._progress
+            property real invert: 0.0
+            property real pxSize: root.width
+            fragmentShader: Qt.resolvedUrl("../shaders/circleWipe.frag.qsb")
         }
 
         opacity: transitionType === "crossfade-scale" ? root._progress : 1
@@ -231,29 +239,6 @@ Item {
                     scale: Qt.size(filledShape.width / 960, filledShape.height / 960)
                     PathSvg { path: modelData }
                 }
-            }
-        }
-    }
-
-    Loader {
-        id: circleMaskLoader
-
-        active: root.transitionType === "circle"
-        visible: false
-
-        sourceComponent: Item {
-            width: root.width
-            height: root.height
-            layer.enabled: true
-            layer.samples: 4
-            layer.smooth: true
-
-            Rectangle {
-                width: root._diagonal * root._progress
-                height: root._diagonal * root._progress
-                radius: width / 2
-                anchors.centerIn: parent
-                color: "black"
             }
         }
     }
