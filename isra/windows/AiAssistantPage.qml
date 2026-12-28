@@ -21,17 +21,14 @@ PageBase {
 
     readonly property var currentProviderCfg: Config.aiAssistant.providers[Config.aiAssistant.provider] ?? null
     readonly property bool currentSupportsTools: currentProviderCfg?.supportsTools ?? false
-    readonly property bool currentSupportsWebSearch: {
-        const cfg = pageRoot.currentProviderCfg;
-        if (!cfg)
-            return false;
-        if (cfg.supportsTools)
-            return true;
-        if (cfg.apiType === "gemini")
-            return true;
-        const ep = (cfg.endpoint ?? "").toLowerCase();
-        return ep.includes("openrouter.ai") || ep.includes("api.perplexity.ai");
-    }
+    readonly property bool currentSupportsWebSearch: !!(currentProviderCfg?.supportsTools || AiTools.detectNativeSearch(currentProviderCfg))
+
+    readonly property var _searchHintKeys: ({
+        gemini_google_search: "aiAssistantPage.auto_search_gemini",
+        openrouter_web: "aiAssistantPage.auto_search_openrouter",
+        perplexity_builtin: "aiAssistantPage.auto_search_perplexity",
+        openai_search_preview: "aiAssistantPage.auto_search_openai"
+    })
 
     function confirmAddProvider() {
         const name = providerNameField.text.trim();
@@ -44,10 +41,6 @@ PageBase {
     function cancelAddProvider() {
         providerNameField.text = "";
         pageRoot.creatingProvider = false;
-    }
-
-    function providerLabel(key) {
-        return Config.providerLabel(key);
     }
 
     function updateAiAssistant(changes) {
@@ -66,29 +59,15 @@ PageBase {
     }
 
     function updateProviderTools(changes) {
-        const provider = Config.aiAssistant.provider;
-        const curTools = Config.aiAssistant.providers[provider]?.tools ?? {};
+        const curTools = pageRoot.currentProviderCfg?.tools ?? {};
         updateProvider({
             tools: Object.assign({}, curTools, changes)
         });
     }
 
     function autoSearchHint(cfg) {
-        if (!cfg)
-            return Localization.t("aiAssistantPage.auto_search_fallback");
-        const ep = (cfg.endpoint ?? "").toLowerCase();
-        const model = (cfg.model ?? "").toLowerCase();
-        if (cfg.apiType === "gemini")
-            return Localization.t("aiAssistantPage.auto_search_gemini");
-        if (cfg.apiType === "openai") {
-            if (ep.includes("openrouter.ai"))
-                return Localization.t("aiAssistantPage.auto_search_openrouter");
-            if (ep.includes("api.perplexity.ai"))
-                return Localization.t("aiAssistantPage.auto_search_perplexity");
-            if (ep.includes("api.openai.com") && model.includes("search-preview"))
-                return Localization.t("aiAssistantPage.auto_search_openai");
-        }
-        return Localization.t("aiAssistantPage.auto_search_fallback");
+        const kind = AiTools.detectNativeSearch(cfg);
+        return Localization.t(pageRoot._searchHintKeys[kind] ?? "aiAssistantPage.auto_search_fallback");
     }
 
     function addProvider(name) {
@@ -172,7 +151,7 @@ PageBase {
                 SelectField {
                     visible: !pageRoot.creatingProvider
                     options: Object.keys(Config.aiAssistant.providers).map(k => ({
-                            label: pageRoot.providerLabel(k),
+                            label: Config.providerLabel(k),
                             value: k
                         }))
                     currentValue: Config.aiAssistant.provider
@@ -302,7 +281,7 @@ PageBase {
                     value: "ollama"
                 }
             ]
-            currentValue: Config.aiAssistant.providers[Config.aiAssistant.provider]?.apiType ?? "openai"
+            currentValue: pageRoot.currentProviderCfg?.apiType ?? "openai"
             onSelected: v => pageRoot.updateProvider({
                     apiType: v
                 })
@@ -310,7 +289,7 @@ PageBase {
 
         SettingInput {
             label: Localization.t("aiAssistantPage.model")
-            value: Config.aiAssistant.providers[Config.aiAssistant.provider]?.model ?? ""
+            value: pageRoot.currentProviderCfg?.model ?? ""
             fieldWidth: 220
             onCommitted: v => pageRoot.updateProvider({
                     model: v
@@ -321,7 +300,7 @@ PageBase {
             label: Localization.t("aiAssistantPage.endpoint")
             sublabel: Localization.t("aiAssistantPage.base_url_requests_are_sent_to")
             tooltip: Localization.t("aiAssistantPage.tooltip_endpoint")
-            value: Config.aiAssistant.providers[Config.aiAssistant.provider]?.endpoint ?? ""
+            value: pageRoot.currentProviderCfg?.endpoint ?? ""
             fieldWidth: 260
             fieldHeight: 44
             onCommitted: v => pageRoot.updateProvider({
@@ -332,14 +311,14 @@ PageBase {
         SettingSwitch {
             label: Localization.t("aiAssistantPage.requires_api_key")
             sublabel: Localization.t("aiAssistantPage.whether_this_provider_needs_an_api")
-            checked: Config.aiAssistant.providers[Config.aiAssistant.provider]?.requiresAuth ?? false
+            checked: pageRoot.currentProviderCfg?.requiresAuth ?? false
             onToggled: v => pageRoot.updateProvider({
                     requiresAuth: v
                 })
         }
 
         SecretInput {
-            visible: Config.aiAssistant.providers[Config.aiAssistant.provider]?.requiresAuth ?? false
+            visible: pageRoot.currentProviderCfg?.requiresAuth ?? false
             label: Localization.t("aiAssistantPage.api_key")
             sublabel: (Config.translationProvider === "" || Config.translationProvider === Config.aiAssistant.provider) ? Localization.t("aiAssistantPage.shared_with_the_language_translation") : Localization.t("aiAssistantPage.key_for_the_selected_provider")
             secretKey: Config.aiAssistant.provider

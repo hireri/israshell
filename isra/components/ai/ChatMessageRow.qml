@@ -17,17 +17,10 @@ Item {
 
     readonly property bool isUser: entry.role === "user"
     readonly property bool isError: entry.isError === true
-    readonly property string messageText: entry.text ?? ""
-    readonly property string displayName: {
-        if (root.isUser)
-            return root.username;
-        const name = String(root.entry.providerName || Config.providerLabel(root.entry.provider));
-        const model = String(root.entry.model ?? "").trim();
-        const norm = s => String(s).toLowerCase().replace(/[\s\-_.]+/g, "");
-        if (model === "" || norm(model) === norm(name))
-            return name;
-        return name + " · " + model;
-    }
+    readonly property string messageText: AiAssistantService.joinText(entry.lead ?? "", entry.text ?? "")
+    readonly property string displayName: root.isUser
+        ? root.username
+        : (root.entry.displayName || root.entry.providerName || Config.providerLabel(root.entry.provider))
     readonly property string shapeName: root.entry.shape || AiAssistantService.shapeFor(root.entry.provider || Config.aiAssistant.provider)
     readonly property real avatarSize: 30
     readonly property real maxContentWidth: width * 0.86
@@ -68,8 +61,6 @@ Item {
         if (root.visible)
             root._playEntrance();
     }
-
-    onEntryChanged: root._playEntrance()
 
     ParallelAnimation {
         id: entranceAnim

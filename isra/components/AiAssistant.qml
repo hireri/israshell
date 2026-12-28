@@ -385,12 +385,14 @@ Item {
 
                         ChatMessageRow {
                             width: chatColumn.width
-                            visible: AiAssistantService.isStreaming && ((!AiAssistantService.awaitingFirstToken && AiAssistantService.streamedAnswer !== "") || AiAssistantService.activeToolSteps.length > 0)
+                            visible: AiAssistantService.isStreaming && ((!AiAssistantService.awaitingFirstToken && AiAssistantService.streamedAnswer !== "") || AiAssistantService.activeToolSteps.length > 0 || AiAssistantService.turnLead !== "")
                             entry: Object.assign({}, AiAssistantService.turnIdentity, {
                                     role: "model",
                                     text: AiAssistantService.awaitingFirstToken ? "" : AiAssistantService.displayedAnswer,
+                                    lead: AiAssistantService.turnLead,
                                     toolSteps: AiAssistantService.activeToolSteps,
-                                    citations: AiAssistantService.activeCitations
+                                    citations: AiAssistantService.activeCitations,
+                                    _skipEntranceAnim: true
                                 })
                             username: sessionRoot.username
                         }
@@ -401,7 +403,8 @@ Item {
                             entry: Object.assign({}, AiAssistantService.turnIdentity, {
                                     role: "model",
                                     text: AiAssistantService.errorText,
-                                    isError: true
+                                    isError: true,
+                                    _skipEntranceAnim: true
                                 })
                             username: sessionRoot.username
                         }

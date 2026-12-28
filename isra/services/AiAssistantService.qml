@@ -30,11 +30,9 @@ Singleton {
     property string errorText: ""
 
     property var activeToolSteps: []
+    property string turnLead: ""
     property var activeCitations: []
     readonly property var visibleHistory: history.filter(h => !h.hidden)
-    // Identity (provider key, display name, model, avatar shape) of the turn currently
-    // being generated. Stamped onto every assistant entry so old replies keep the
-    // provider/model that actually produced them when the user switches mid-chat.
     property var turnIdentity: ({})
 
     readonly property int maxAttachments: 5
@@ -55,8 +53,6 @@ Singleton {
     property string _activeProviderKey: ""
     property var _pendingToolCalls: []
     property var _activeToolCancel: null
-    property var _turnToolSteps: []
-    property var _turnCitations: []
 
     readonly property var _mimeByExt: ({
             png: "image/png",
@@ -80,12 +76,55 @@ Singleton {
     function identityFor(providerKey): var {
         const key = (providerKey && Config.aiAssistant.providers[providerKey]) ? providerKey : Config.aiAssistant.provider;
         const cfg = Config.aiAssistant.providers[key] ?? {};
+        const name = Config.providerLabel(key);
+        const model = String(cfg.model ?? "").trim();
+        const norm = s => String(s).toLowerCase().replace(/[\s\-_.]+/g, "");
         return {
             provider: key,
-            providerName: Config.providerLabel(key),
-            model: cfg.model ?? "",
+            providerName: name,
+            model: model,
+            displayName: (model === "" || norm(model) === norm(name)) ? name : (name + " · " + model),
             shape: root.shapeFor(key)
         };
+    }
+
+    function _resetStreamState(): void {
+        root.streamedAnswer = "";
+        root.displayedAnswer = "";
+        root.awaitingFirstToken = true;
+        root._parsedLength = 0;
+        root._streamBuffer = "";
+        root._pendingToolCalls = [];
+    }
+
+    function joinText(a: string, b: string): string {
+        return [a, b].filter(Boolean).join("\n\n");
+    }
+
+    function _cancelDanglingCalls(): bool {
+        const last = root.history[root.history.length - 1];
+        if (!last || !Array.isArray(last.toolCalls))
+            return false;
+        root.history = root.history.concat([{
+                role: "tool",
+                toolResults: last.toolCalls.map(c => ({
+                            id: c.id,
+                            name: c.name,
+                            ok: false,
+                            content: '{"error":"cancelled by the user"}'
+                        })),
+                hidden: true
+            }]);
+        return true;
+    }
+
+    function _clearActiveTurn(): void {
+        root.turnLead = "";
+        root.isStreaming = false;
+        root.awaitingFirstToken = false;
+        root.activeToolSteps = [];
+        root.activeCitations = [];
+        root._pendingToolCalls = [];
     }
 
     function _assistantEntry(fields): var {
@@ -101,11 +140,24 @@ Singleton {
         return Config.aiAssistant.providers[Config.aiAssistant.provider]?.supportsVision === true;
     }
 
-    function attachFileFromUrl(url: var): void {
-        root._attachFromUrl(url);
+    function _runProc(command, onOutput): void {
+        const proc = procComponent.createObject(root);
+        proc.command = command;
+        if (onOutput) {
+            const collector = collectorComponent.createObject(proc);
+            proc.stdout = collector;
+            collector.streamFinished.connect(() => {
+                const text = collector.text;
+                proc.destroy();
+                onOutput(text);
+            });
+        } else {
+            proc.onExited.connect(() => proc.destroy());
+        }
+        proc.running = true;
     }
 
-    function _attachFromUrl(url: var): void {
+    function attachFileFromUrl(url: var): void {
         if (root.pendingAttachments.length >= root.maxAttachments)
             return;
         const path = decodeURIComponent(url.toString().replace(/^file:\/\//, ""));
@@ -119,31 +171,22 @@ Singleton {
             return;
         }
 
-        const proc = procComponent.createObject(root);
-        const collector = collectorComponent.createObject(proc);
-        if (mimeType) {
-            proc.command = ["base64", "-w0", path];
-        } else {
-            proc.command = ["head", "-c", "200000", path];
-        }
-        proc.stdout = collector;
-        collector.streamFinished.connect(() => {
-            if (collector.text.trim() !== "" && root.pendingAttachments.length < root.maxAttachments) {
-                const attachment = mimeType ? {
-                    kind: "image",
-                    name: name,
-                    mimeType: mimeType,
-                    base64: collector.text.trim()
-                } : {
-                    kind: "file",
-                    name: name,
-                    textContent: collector.text
-                };
-                root.pendingAttachments = root.pendingAttachments.concat([attachment]);
-            }
-            proc.destroy();
+        const cmd = mimeType ? ["base64", "-w0", path] : ["head", "-c", "200000", path];
+        root._runProc(cmd, text => {
+            if (text.trim() === "" || root.pendingAttachments.length >= root.maxAttachments)
+                return;
+            const attachment = mimeType ? {
+                kind: "image",
+                name: name,
+                mimeType: mimeType,
+                base64: text.trim()
+            } : {
+                kind: "file",
+                name: name,
+                textContent: text
+            };
+            root.pendingAttachments = root.pendingAttachments.concat([attachment]);
         });
-        proc.running = true;
     }
 
     function removeAttachment(index: int): void {
@@ -180,16 +223,13 @@ Singleton {
     }
 
     function copyText(text: string): void {
-        const proc = procComponent.createObject(root);
-        proc.command = ["wl-copy", text];
-        proc.onExited.connect(() => proc.destroy());
-        proc.running = true;
+        root._runProc(["wl-copy", text], null);
     }
 
     function copyLastAnswer(): void {
         const last = root.visibleHistory.slice().reverse().find(h => h.role === "model");
         if (last)
-            root.copyText(last.text);
+            root.copyText(root.joinText(last.lead, last.text));
     }
 
     function setProvider(key: string): bool {
@@ -206,15 +246,10 @@ Singleton {
     function pasteClipboardImage(): void {
         if (root.pendingAttachments.length >= root.maxAttachments)
             return;
-        const proc = procComponent.createObject(root);
-        const collector = collectorComponent.createObject(proc);
-        proc.command = ["bash", "-c", 't=$(wl-paste -l 2>/dev/null | grep -m1 "^image/") || exit 0; echo "$t"; wl-paste -t "$t" | base64 -w0'];
-        proc.stdout = collector;
-        collector.streamFinished.connect(() => {
-            const nl = collector.text.indexOf("\n");
-            const mime = nl > 0 ? collector.text.slice(0, nl).trim() : "";
-            const data = nl > 0 ? collector.text.slice(nl + 1).trim() : "";
-            proc.destroy();
+        root._runProc(["bash", "-c", 't=$(wl-paste -l 2>/dev/null | grep -m1 "^image/") || exit 0; echo "$t"; wl-paste -t "$t" | base64 -w0'], text => {
+            const nl = text.indexOf("\n");
+            const mime = nl > 0 ? text.slice(0, nl).trim() : "";
+            const data = nl > 0 ? text.slice(nl + 1).trim() : "";
             if (mime === "" || data === "")
                 return;
             if (!root.currentProviderSupportsVision()) {
@@ -230,7 +265,6 @@ Singleton {
                         base64: data
                     }]);
         });
-        proc.running = true;
     }
 
     onVisibleChanged: visible ? PanelService.opened(root) : PanelService.closed(root)
@@ -250,22 +284,16 @@ Singleton {
         const screens = Quickshell.screens ?? [];
         for (const scr of screens) {
             const name = scr.name;
-            const proc = procComponent.createObject(root);
-            const collector = collectorComponent.createObject(proc);
-            proc.command = ["bash", "-c", "grim -o '" + name.replace(/'/g, "'\\''") + "' - | base64 -w0"];
-            proc.stdout = collector;
-            collector.streamFinished.connect(() => {
-                if (collector.text.trim() !== "") {
+            root._runProc(["bash", "-c", "grim -o '" + name.replace(/'/g, "'\\''") + "' - | base64 -w0"], text => {
+                if (text.trim() !== "") {
                     const shots = Object.assign({}, root.screenShots);
                     shots[name] = {
                         mimeType: "image/png",
-                        base64: collector.text.trim()
+                        base64: text.trim()
                     };
                     root.screenShots = shots;
                 }
-                proc.destroy();
             });
-            proc.running = true;
         }
     }
 
@@ -301,32 +329,33 @@ Singleton {
         if (cancelTools)
             cancelTools();
         if (root.isStreaming) {
-            if (root.awaitingFirstToken) {
+            _displayFlushTimer.stop();
+            let partial = root.awaitingFirstToken ? "" : root.streamedAnswer;
+            if (root._cancelDanglingCalls()) {
+                root.turnLead = root.joinText(root.turnLead, partial);
+                partial = "";
+            }
+            if (partial === "" && root.turnLead === "" && root.activeToolSteps.length === 0) {
                 let lastVisibleIdx = root.history.length - 1;
                 while (lastVisibleIdx >= 0 && root.history[lastVisibleIdx].hidden)
                     lastVisibleIdx--;
                 if (lastVisibleIdx >= 0 && root.history[lastVisibleIdx].role === "user")
                     root.history = root.history.slice(0, lastVisibleIdx);
-                else if (lastVisibleIdx < root.history.length - 1)
-                    root.history = root.history.slice(0, lastVisibleIdx + 1);
-            } else if (root.streamedAnswer !== "") {
-                _displayFlushTimer.stop();
-                root.displayedAnswer = root.streamedAnswer;
+            } else {
+                root.displayedAnswer = partial;
                 root.history = root.history.concat([root._assistantEntry({
-                            text: root.streamedAnswer,
-                            toolSteps: root._turnToolSteps.slice(),
-                            citations: root._turnCitations.slice(),
+                            text: partial,
+                            lead: root.turnLead,
+                            toolSteps: root.activeToolSteps.map(s => s.status === "running" ? Object.assign({}, s, {
+                                            status: "error",
+                                            summary: "cancelled"
+                                        }) : s),
+                            citations: root.activeCitations.slice(),
                             _skipEntranceAnim: true
                         })]);
             }
-            root.isStreaming = false;
-            root.awaitingFirstToken = false;
         }
-        root.activeToolSteps = [];
-        root.activeCitations = [];
-        root._turnToolSteps = [];
-        root._turnCitations = [];
-        root._pendingToolCalls = [];
+        root._clearActiveTurn();
     }
 
     function clearHistory(): void {
@@ -342,12 +371,7 @@ Singleton {
         root._usedNativeSearch = false;
         root._activeCfg = null;
         root.turnIdentity = root.identityFor(Config.aiAssistant.provider);
-        root._pendingToolCalls = [];
         root._activeToolCancel = null;
-        root._turnToolSteps = [];
-        root._turnCitations = [];
-        root.activeToolSteps = [];
-        root.activeCitations = [];
     }
 
     function toggle(): void {
@@ -429,11 +453,7 @@ Singleton {
                     text: text,
                     attachments: attachments
                 }]);
-        root.streamedAnswer = "";
-        root.displayedAnswer = "";
-        root.awaitingFirstToken = true;
-        root._parsedLength = 0;
-        root._streamBuffer = "";
+        root._resetStreamState();
         root.hasError = false;
         root.errorText = "";
         root._toolRound = 0;
@@ -443,20 +463,20 @@ Singleton {
         root._usedNativeSearch = false;
         root._retriedFromNativeSearch = false;
         root._activeCfg = cfg;
-        root._pendingToolCalls = [];
         root._activeToolCancel = null;
-        root._turnToolSteps = [];
-        root._turnCitations = [];
         root.activeToolSteps = [];
         root.activeCitations = [];
+        root.turnLead = "";
         root.isStreaming = true;
 
-        root._dispatch(cfg, text);
+        root._dispatch(cfg);
     }
 
-    function _resolveSystemPrompt(): string {
-        const template = Config.aiAssistant.systemPrompt ?? "";
-        if (template.trim() === "")
+    function _resolveSystemPrompt(hasTools: bool): string {
+        let template = (Config.aiAssistant.systemPrompt ?? "").trim();
+        if (hasTools)
+            template += (template ? "\n\n" : "") + "When you need several independent tool calls, request them all in the same reply.";
+        if (template === "")
             return "";
         const vars = {
             time: Qt.formatTime(new Date(), "h:mm AP"),
@@ -477,7 +497,7 @@ Singleton {
         return text;
     }
 
-    function _dispatch(cfg, text): void {
+    function _dispatch(cfg): void {
         switch (cfg.apiType) {
         case "gemini":
             root._requestGemini(cfg);
@@ -491,6 +511,81 @@ Singleton {
         default:
             root._fail(Localization.t("aiAssistant.unsupported_provider_type").arg(cfg.apiType));
         }
+    }
+
+    function _resolveAuthKey(cfg): var {
+        if (!cfg.requiresAuth)
+            return "";
+        const providerKey = root.turnIdentity.provider || Config.aiAssistant.provider;
+        const key = Secrets.get(providerKey);
+        if (key === "") {
+            root._fail(Localization.t("aiAssistant.no_api_key").arg(providerKey));
+            return null;
+        }
+        return key;
+    }
+
+    function _sendJsonPost(url, authHeader, authValue, body, onReadyStateChange): void {
+        const xhr = new XMLHttpRequest();
+        root._activeXhr = xhr;
+        xhr.onreadystatechange = () => onReadyStateChange(xhr);
+        xhr.open("POST", url);
+        xhr.setRequestHeader("Content-Type", "application/json");
+        if (authHeader && authValue)
+            xhr.setRequestHeader(authHeader, authValue);
+        xhr.send(JSON.stringify(body));
+    }
+
+    function _buildChatMessages(ollamaFormat, hasTools): var {
+        const messages = [];
+        for (const h of root.history) {
+            if (h.role === "tool") {
+                for (const r of (h.toolResults ?? [])) {
+                    messages.push({
+                        role: "tool",
+                        tool_call_id: r.id,
+                        name: r.name,
+                        content: typeof r.content === "string" ? r.content : JSON.stringify(r.content ?? "")
+                    });
+                }
+                continue;
+            }
+            if (h.role === "model" && Array.isArray(h.toolCalls)) {
+                messages.push({
+                    role: "assistant",
+                    content: ollamaFormat ? (h.text ?? "") : (h.text || null),
+                    tool_calls: h.toolCalls.map(tc => ({
+                        id: tc.id,
+                        type: "function",
+                        function: {
+                            name: tc.name,
+                            arguments: ollamaFormat ? (tc.args ?? {}) : JSON.stringify(tc.args ?? {})
+                        }
+                    }))
+                });
+                continue;
+            }
+            const text = root._effectiveTextForTurn(h);
+            const images = (h.attachments ?? []).filter(a => a.kind === "image");
+            const role = h.role === "model" ? "assistant" : "user";
+            if (ollamaFormat) {
+                const msg = { role: role, content: text };
+                if (images.length > 0)
+                    msg.images = images.map(a => a.base64);
+                messages.push(msg);
+            } else if (images.length > 0) {
+                const content = text ? [{ type: "text", text: text }] : [];
+                for (const img of images)
+                    content.push({ type: "image_url", image_url: { url: "data:" + img.mimeType + ";base64," + img.base64 } });
+                messages.push({ role: role, content: content });
+            } else {
+                messages.push({ role: role, content: text });
+            }
+        }
+        const systemPrompt = root._resolveSystemPrompt(hasTools);
+        if (systemPrompt)
+            messages.unshift({ role: "system", content: systemPrompt });
+        return messages;
     }
 
     function _safeJsonObj(content) {
@@ -510,100 +605,69 @@ Singleton {
         if (!url || typeof url !== "string")
             return;
         const cleanUrl = url.trim();
-        if (cleanUrl === "")
-            return;
-        if (root._turnCitations.some(c => c.url === cleanUrl))
+        if (cleanUrl === "" || root.activeCitations.some(c => c.url === cleanUrl))
             return;
         const cleanTitle = (title && String(title).trim() !== "") ? String(title).trim() : cleanUrl;
-        root._turnCitations = root._turnCitations.concat([{
-                title: cleanTitle,
-                url: cleanUrl
-            }]);
-        root.activeCitations = root._turnCitations;
+        const hostMatch = /^https?:\/\/(?:www\.)?([^\/?#]+)/i.exec(cleanUrl);
+        const label = (cleanTitle !== cleanUrl) ? cleanTitle : (hostMatch ? hostMatch[1] : cleanUrl);
+        root.activeCitations = root.activeCitations.concat([{
+            title: cleanTitle,
+            label: label,
+            url: cleanUrl
+        }]);
     }
 
     function _requestGemini(cfg): void {
-        const providerKey = root.turnIdentity.provider || Config.aiAssistant.provider;
-        const key = cfg.requiresAuth ? Secrets.get(providerKey) : "";
-        if (cfg.requiresAuth && key === "") {
-            root._fail(Localization.t("aiAssistant.no_api_key").arg(providerKey));
+        const key = root._resolveAuthKey(cfg);
+        if (key === null)
             return;
-        }
 
-        const strategy = AiTools.resolveWebSearchStrategy(cfg, root._forceFallbackSearch);
-        const nativeKind = strategy.startsWith("native:") ? strategy.slice(7) : "";
+        const search = AiTools.resolveWebSearch(cfg, root._forceFallbackSearch);
         const activeTools = AiTools.activeToolsFor(cfg, root._forceFallbackSearch);
-        root._usedNativeSearch = (nativeKind !== "");
+        root._usedNativeSearch = (search.mode === "native");
 
         const contents = root.history.map(h => {
             if (h.role === "tool") {
                 return {
                     role: "user",
                     parts: (h.toolResults ?? []).map(r => ({
-                            functionResponse: {
-                                name: r.name,
-                                response: root._safeJsonObj(r.content)
-                            }
-                        }))
+                        functionResponse: {
+                            name: r.name,
+                            response: root._safeJsonObj(r.content)
+                        }
+                    }))
                 };
             }
             const parts = [];
             const text = root._effectiveTextForTurn(h);
             if (text)
-                parts.push({
-                    text: text
-                });
-            for (const img of (h.attachments ?? []).filter(a => a.kind === "image")) {
-                parts.push({
-                    inlineData: {
-                        mimeType: img.mimeType,
-                        data: img.base64
-                    }
-                });
-            }
+                parts.push({ text: text });
+            for (const img of (h.attachments ?? []).filter(a => a.kind === "image"))
+                parts.push({ inlineData: { mimeType: img.mimeType, data: img.base64 } });
             if (h.role === "model" && Array.isArray(h.toolCalls)) {
                 for (const tc of h.toolCalls) {
-                    const callPart = {
-                        functionCall: {
-                            name: tc.name,
-                            args: tc.args ?? {}
-                        }
-                    };
+                    const callPart = { functionCall: { name: tc.name, args: tc.args ?? {} } };
                     if (tc.thoughtSignature)
                         callPart.thoughtSignature = tc.thoughtSignature;
                     parts.push(callPart);
                 }
             }
-            return {
-                role: h.role,
-                parts: parts
-            };
-        });
+            return { role: h.role, parts: parts };
+        }).filter(c => c.parts.length > 0);
 
-        const systemPrompt = root._resolveSystemPrompt();
-        const body = {
-            contents: contents
-        };
+        const systemPrompt = root._resolveSystemPrompt(activeTools.length > 0);
+        const body = { contents: contents };
         if (systemPrompt)
-            body.systemInstruction = {
-                parts: [{
-                        text: systemPrompt
-                    }]
-            };
-        const geminiTools = AiTools.toGeminiTools(activeTools, nativeKind);
-        if (geminiTools && geminiTools.length > 0)
+            body.systemInstruction = { parts: [{ text: systemPrompt }] };
+        const geminiTools = AiTools.toGeminiTools(activeTools, search.kind);
+        if (geminiTools.length > 0)
             body.tools = geminiTools;
 
-        const xhr = new XMLHttpRequest();
-        root._activeXhr = xhr;
-        xhr.onreadystatechange = function () {
-            root._handleSseProgress(xhr, root._consumeGeminiFrame);
-        };
-        xhr.open("POST", cfg.endpoint + "/models/" + cfg.model + ":streamGenerateContent?alt=sse");
-        xhr.setRequestHeader("Content-Type", "application/json");
-        if (cfg.requiresAuth)
-            xhr.setRequestHeader("x-goog-api-key", key);
-        xhr.send(JSON.stringify(body));
+        root._sendJsonPost(
+            cfg.endpoint + "/models/" + cfg.model + ":streamGenerateContent?alt=sse",
+            "x-goog-api-key", key, body,
+            xhr => root._handleSseProgress(xhr, root._consumeGeminiFrame)
+        );
     }
 
     function _consumeGeminiFrame(json): void {
@@ -628,105 +692,32 @@ Singleton {
     }
 
     function _requestOpenAi(cfg): void {
-        const providerKey = root.turnIdentity.provider || Config.aiAssistant.provider;
-        const key = cfg.requiresAuth ? Secrets.get(providerKey) : "";
-        if (cfg.requiresAuth && key === "") {
-            root._fail(Localization.t("aiAssistant.no_api_key").arg(providerKey));
+        const key = root._resolveAuthKey(cfg);
+        if (key === null)
             return;
-        }
 
-        const strategy = AiTools.resolveWebSearchStrategy(cfg, root._forceFallbackSearch);
-        const nativeKind = strategy.startsWith("native:") ? strategy.slice(7) : "";
+        const search = AiTools.resolveWebSearch(cfg, root._forceFallbackSearch);
         const activeTools = AiTools.activeToolsFor(cfg, root._forceFallbackSearch);
-        root._usedNativeSearch = (nativeKind !== "");
-
-        const messages = [];
-        for (const h of root.history) {
-            if (h.role === "tool") {
-                for (const r of (h.toolResults ?? [])) {
-                    messages.push({
-                        role: "tool",
-                        tool_call_id: r.id,
-                        name: r.name,
-                        content: typeof r.content === "string" ? r.content : JSON.stringify(r.content ?? "")
-                    });
-                }
-                continue;
-            }
-            if (h.role === "model" && Array.isArray(h.toolCalls)) {
-                messages.push({
-                    role: "assistant",
-                    content: h.text || null,
-                    tool_calls: h.toolCalls.map(tc => ({
-                            id: tc.id,
-                            type: "function",
-                            function: {
-                                name: tc.name,
-                                arguments: JSON.stringify(tc.args ?? {})
-                            }
-                        }))
-                });
-                continue;
-            }
-            const text = root._effectiveTextForTurn(h);
-            const images = (h.attachments ?? []).filter(a => a.kind === "image");
-            if (images.length > 0) {
-                const content = [];
-                if (text)
-                    content.push({
-                        type: "text",
-                        text: text
-                    });
-                for (const img of images) {
-                    content.push({
-                        type: "image_url",
-                        image_url: {
-                            url: "data:" + img.mimeType + ";base64," + img.base64
-                        }
-                    });
-                }
-                messages.push({
-                    role: h.role === "model" ? "assistant" : "user",
-                    content: content
-                });
-            } else {
-                messages.push({
-                    role: h.role === "model" ? "assistant" : "user",
-                    content: text
-                });
-            }
-        }
-
-        const systemPrompt = root._resolveSystemPrompt();
-        if (systemPrompt)
-            messages.unshift({
-                role: "system",
-                content: systemPrompt
-            });
+        root._usedNativeSearch = (search.mode === "native");
 
         const body = {
             model: cfg.model,
-            messages: messages,
+            messages: root._buildChatMessages(false, activeTools.length > 0),
             stream: true
         };
         const openAiTools = AiTools.toOpenAiTools(activeTools);
-        if (openAiTools && openAiTools.length > 0)
+        if (openAiTools.length > 0)
             body.tools = openAiTools;
-        if (nativeKind === "openrouter_web")
+        if (search.kind === "openrouter_web")
             body.plugins = [{ id: "web" }];
-        if (nativeKind === "openai_search_preview")
+        if (search.kind === "openai_search_preview")
             body.web_search_options = {};
 
-        const xhr = new XMLHttpRequest();
-        root._activeXhr = xhr;
-        xhr.onreadystatechange = function () {
-            root._handleSseProgress(xhr, root._consumeOpenAiFrame);
-        };
-        xhr.open("POST", cfg.endpoint + "/chat/completions");
-        xhr.setRequestHeader("Content-Type", "application/json");
-        if (cfg.requiresAuth)
-            xhr.setRequestHeader("Authorization", "Bearer " + key);
-        xhr.send(JSON.stringify(body));
+        root._sendJsonPost(
+            cfg.endpoint + "/chat/completions",
+            "Authorization", key ? ("Bearer " + key) : "", body,
+            xhr => root._handleSseProgress(xhr, root._consumeOpenAiFrame)
+        );
     }
 
     function _consumeOpenAiFrame(json): void {
@@ -739,8 +730,8 @@ Singleton {
                 while (root._pendingToolCalls.length <= idx)
                     root._pendingToolCalls.push({ id: "", name: "", argumentsText: "" });
                 const acc = root._pendingToolCalls[idx];
-                if (tc.id && tc.id !== acc.id)
-                    acc.id += tc.id;
+                if (tc.id)
+                    acc.id = tc.id;
                 if (tc.function?.name)
                     acc.name += tc.function.name;
                 if (tc.function?.arguments)
@@ -772,80 +763,27 @@ Singleton {
     }
 
     function _requestOllama(cfg): void {
-        const providerKey = root.turnIdentity.provider || Config.aiAssistant.provider;
-        const key = cfg.requiresAuth ? Secrets.get(providerKey) : "";
-        if (cfg.requiresAuth && key === "") {
-            root._fail(Localization.t("aiAssistant.no_api_key").arg(providerKey));
+        const key = root._resolveAuthKey(cfg);
+        if (key === null)
             return;
-        }
 
         const activeTools = AiTools.activeToolsFor(cfg, root._forceFallbackSearch);
         root._usedNativeSearch = false;
 
-        const messages = [];
-        for (const h of root.history) {
-            if (h.role === "tool") {
-                for (const r of (h.toolResults ?? [])) {
-                    messages.push({
-                        role: "tool",
-                        tool_call_id: r.id,
-                        name: r.name,
-                        content: typeof r.content === "string" ? r.content : JSON.stringify(r.content ?? "")
-                    });
-                }
-                continue;
-            }
-            if (h.role === "model" && Array.isArray(h.toolCalls)) {
-                messages.push({
-                    role: "assistant",
-                    content: h.text ?? "",
-                    tool_calls: h.toolCalls.map(tc => ({
-                            id: tc.id,
-                            type: "function",
-                            function: {
-                                name: tc.name,
-                                arguments: tc.args ?? {}
-                            }
-                        }))
-                });
-                continue;
-            }
-            const msg = {
-                role: h.role === "model" ? "assistant" : "user",
-                content: root._effectiveTextForTurn(h)
-            };
-            const images = (h.attachments ?? []).filter(a => a.kind === "image").map(a => a.base64);
-            if (images.length > 0)
-                msg.images = images;
-            messages.push(msg);
-        }
-
-        const systemPrompt = root._resolveSystemPrompt();
-        if (systemPrompt)
-            messages.unshift({
-                role: "system",
-                content: systemPrompt
-            });
-
         const body = {
             model: cfg.model,
-            messages: messages,
+            messages: root._buildChatMessages(true, activeTools.length > 0),
             stream: true
         };
         const ollamaTools = AiTools.toOpenAiTools(activeTools);
-        if (ollamaTools && ollamaTools.length > 0)
+        if (ollamaTools.length > 0)
             body.tools = ollamaTools;
 
-        const xhr = new XMLHttpRequest();
-        root._activeXhr = xhr;
-        xhr.onreadystatechange = function () {
-            root._handleNdjsonProgress(xhr);
-        };
-        xhr.open("POST", cfg.endpoint + "/api/chat");
-        xhr.setRequestHeader("Content-Type", "application/json");
-        if (cfg.requiresAuth)
-            xhr.setRequestHeader("Authorization", "Bearer " + key);
-        xhr.send(JSON.stringify(body));
+        root._sendJsonPost(
+            cfg.endpoint + "/api/chat",
+            "Authorization", key ? ("Bearer " + key) : "", body,
+            xhr => root._handleNdjsonProgress(xhr)
+        );
     }
 
     function _drainBuffer(xhr, delimiter) {
@@ -883,10 +821,6 @@ Singleton {
                 root._finishStream();
             } else {
                 console.log("AiAssistantService: HTTP", xhr.status, (xhr.responseText ?? "").slice(0, 500));
-                // Provider-native web search can fail for reasons unrelated to the prompt
-                // (e.g. Gemini grounding needs a billed key and answers 429 RESOURCE_EXHAUSTED,
-                //  or the model does not support google_search alongside function declarations).
-                // In auto mode retry once with the local web_search tool instead of surfacing the error.
                 const retryableNative = xhr.status !== 401
                     && root._usedNativeSearch
                     && !root._forceFallbackSearch
@@ -898,13 +832,8 @@ Singleton {
                     root._forceFallbackSearch = true;
                     root._retriedFromNativeSearch = true;
                     root._usedNativeSearch = false;
-                    root._parsedLength = 0;
-                    root._streamBuffer = "";
-                    root._pendingToolCalls = [];
-                    root.streamedAnswer = "";
-                    root.displayedAnswer = "";
-                    root.awaitingFirstToken = true;
-                    root._dispatch(root._activeCfg, "");
+                    root._resetStreamState();
+                    root._dispatch(root._activeCfg);
                 } else {
                     root._fail(root._shortErrorMessage(xhr.status, xhr.responseText));
                 }
@@ -1045,32 +974,30 @@ Singleton {
                     hidden: true
                 }]);
 
-            const baseStepIndex = root._turnToolSteps.length;
-            const newSteps = calls.map(c => ({
-                    name: c.name,
-                    label: AiTools.toolLabel(c.name, c.args),
-                    status: "running",
-                    summary: ""
-                }));
-            root._turnToolSteps = root._turnToolSteps.concat(newSteps);
-            root.activeToolSteps = root._turnToolSteps.slice();
+            const allowedNames = AiTools.activeToolsFor(root._activeCfg, root._forceFallbackSearch).map(t => t.name);
 
             let batchFinished = false;
-            const cancelFn = AiTools.executeBatch(calls, (idx, info) => {
-                if (!root.isStreaming || batchFinished)
-                    return;
-                const stepIdx = baseStepIndex + idx;
-                if (stepIdx >= 0 && stepIdx < root._turnToolSteps.length) {
-                    const updated = root._turnToolSteps.slice();
-                    updated[stepIdx] = Object.assign({}, updated[stepIdx], {
-                        status: info?.status ?? updated[stepIdx].status,
-                        summary: info?.summary ?? updated[stepIdx].summary
-                    });
-                    root._turnToolSteps = updated;
-                    root.activeToolSteps = updated.slice();
-                }
-                if (Array.isArray(info?.citations)) {
-                    for (const c of info.citations)
+            const cancelFn = AiTools.executeBatch(calls, allowedNames, {
+                onStepAdd: step => {
+                    if (!root.isStreaming || batchFinished)
+                        return -1;
+                    const idx = root.activeToolSteps.length;
+                    root.activeToolSteps = root.activeToolSteps.concat([step]);
+                    return idx;
+                },
+                onStepUpdate: (stepIdx, patch) => {
+                    if (!root.isStreaming || batchFinished)
+                        return;
+                    if (stepIdx >= 0 && stepIdx < root.activeToolSteps.length) {
+                        const updated = root.activeToolSteps.slice();
+                        updated[stepIdx] = Object.assign({}, updated[stepIdx], patch);
+                        root.activeToolSteps = updated;
+                    }
+                },
+                onCitations: list => {
+                    if (!root.isStreaming || batchFinished || !Array.isArray(list))
+                        return;
+                    for (const c of list)
                         root._addCitation(c.title, c.url);
                 }
             }, results => {
@@ -1078,59 +1005,35 @@ Singleton {
                 root._activeToolCancel = null;
                 if (!root.isStreaming)
                     return;
-                if (Array.isArray(results)) {
-                    for (let i = 0; i < results.length; i++) {
-                        const r = results[i];
-                        const stepIdx = baseStepIndex + i;
-                        if (stepIdx >= 0 && stepIdx < root._turnToolSteps.length && root._turnToolSteps[stepIdx].status === "running") {
-                            const updated = root._turnToolSteps.slice();
-                            updated[stepIdx] = Object.assign({}, updated[stepIdx], {
-                                status: r?.ok ? "done" : "error"
-                            });
-                            root._turnToolSteps = updated;
-                            root.activeToolSteps = updated.slice();
-                        }
-                        if (Array.isArray(r?.citations)) {
-                            for (const c of r.citations)
-                                root._addCitation(c.title, c.url);
-                        }
-                    }
-                }
                 root.history = root.history.concat([{
                         role: "tool",
                         toolResults: results ?? [],
                         hidden: true
                     }]);
                 root._toolRound += 1;
-                root.streamedAnswer = "";
-                root.displayedAnswer = "";
-                root.awaitingFirstToken = true;
-                root._parsedLength = 0;
-                root._streamBuffer = "";
-                root._pendingToolCalls = [];
-                root._dispatch(root._activeCfg, "");
+                root.turnLead = root.joinText(root.turnLead, root.awaitingFirstToken ? "" : root.streamedAnswer);
+                root._resetStreamState();
+                root._dispatch(root._activeCfg);
             });
             if (!batchFinished && root.isStreaming)
                 root._activeToolCancel = cancelFn;
             return;
         }
 
-        const wasVisible = !root.awaitingFirstToken || root._turnToolSteps.length > 0;
-        const finalText = root.awaitingFirstToken ? "" : root.streamedAnswer;
+        const wasVisible = !root.awaitingFirstToken || root.activeToolSteps.length > 0;
+        let finalText = root.awaitingFirstToken ? "" : root.streamedAnswer;
+        if (calls.length > 0)
+            finalText = root.joinText(finalText, Localization.t("aiAssistant.tool_limit"));
         root.streamedAnswer = finalText;
         root.displayedAnswer = finalText;
         root.history = root.history.concat([root._assistantEntry({
                     text: finalText,
-                    toolSteps: root._turnToolSteps.slice(),
-                    citations: root._turnCitations.slice(),
+                    lead: root.turnLead,
+                    toolSteps: root.activeToolSteps.slice(),
+                    citations: root.activeCitations.slice(),
                     _skipEntranceAnim: wasVisible
                 })]);
-        root.activeToolSteps = [];
-        root.activeCitations = [];
-        root._turnToolSteps = [];
-        root._turnCitations = [];
-        root.isStreaming = false;
-        root.awaitingFirstToken = false;
+        root._clearActiveTurn();
 
         if (Config.aiAssistant.notifyOnFinish)
             root._notify(Localization.t("aiAssistant.notify_summary"), finalText.length > 120 ? finalText.slice(0, 120) + "..." : finalText);
@@ -1142,22 +1045,13 @@ Singleton {
         root._activeXhr = null;
         if (!root.isStreaming)
             return;
-        root.isStreaming = false;
-        root.awaitingFirstToken = false;
-        root.activeToolSteps = [];
-        root.activeCitations = [];
-        root._turnToolSteps = [];
-        root._turnCitations = [];
-        root._pendingToolCalls = [];
+        root._clearActiveTurn();
         root.hasError = true;
         root.errorText = message;
     }
 
     function _notify(summary: string, body: string): void {
-        const proc = procComponent.createObject(root);
-        proc.command = ["notify-send", "-u", "normal", "-a", "QuickShell", "-t", "5000", summary, body];
-        proc.onExited.connect(() => proc.destroy());
-        proc.running = true;
+        root._runProc(["notify-send", "-u", "normal", "-a", "QuickShell", "-t", "5000", summary, body], null);
     }
 
     readonly property var _apiStatusMessages: ({
