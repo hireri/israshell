@@ -207,7 +207,8 @@ ShellRoot {
                 return Config.bar.mode;
             }
 
-            readonly property bool separateWallpaperLayer: Config.desktopWidgetsBlurActive && !WallpaperService.awwwActive
+            readonly property bool separateWallpaperLayer: (Config.desktopWidgetsBlurActive || Config.cava.enabled) && !WallpaperService.awwwActive
+            property bool wallpaperLayerReady: false
             readonly property bool needsBackgroundWindow: !WallpaperService.awwwActive
                 || Config.desktopClock
                 || DesktopWidgetService.entryModel.count > 0
@@ -222,6 +223,8 @@ ShellRoot {
 
             Loader {
                 active: screenScope.separateWallpaperLayer
+                onLoaded: Qt.callLater(() => screenScope.wallpaperLayerReady = screenScope.separateWallpaperLayer)
+                onActiveChanged: if (!active) screenScope.wallpaperLayerReady = false
                 sourceComponent: WallpaperLayer {
                     modelData: screenScope.modelData
                 }
@@ -237,7 +240,7 @@ ShellRoot {
             }
 
             Loader {
-                active: Config.cava.enabled
+                active: Config.cava.enabled && (!screenScope.separateWallpaperLayer || screenScope.wallpaperLayerReady)
                 sourceComponent: CavaWindow {
                     modelData: screenScope.modelData
                 }
